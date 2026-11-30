@@ -65,6 +65,7 @@ end
 S.AddFilter({
     key = "channels", section = "chat", title = "Channel names",
     desc = "[Party] becomes P, [1. General - Elwynn] becomes 1.",
+    foreignNote = "Off under EllesmereUI Chat. Use its Shortened channel names.",
     before = C("aaaaff", "[Party] |cfffff468[Vex]|r: pull after drink?"),
     after = C("aaaaff", "P |cfffff468[Vex]|r: pull after drink?"),
     display = Channels,
@@ -85,6 +86,7 @@ end
 S.AddFilter({
     key = "names", section = "chat", title = "Player names",
     desc = "No brackets, no realm on cross-realm names.",
+    foreignNote = "Off under EllesmereUI Chat, which draws the names.",
     before = C("40ff40", "[Guild] |cffc69b6d[Brakka-Ashenvale]|r: gz"),
     after = C("40ff40", "[Guild] |cffc69b6dBrakka|r: gz"),
     display = Names,

@@ -17,6 +17,9 @@ sample. Changes apply at once.
 What players type is never changed, apart from the channel tag and name brackets. During boss encounters, while chat
 is locked down, every line passes through untouched. Lines with Questie links are left alone.
 
+With EllesmereUI Chat loaded, channel tags and player names are left to it (it draws its own copy of every line);
+every other filter works.
+
 Inspired by Chat Cleaner by Lars Norberg. Scrubline is an independent rewrite; don't run both.
 
 ## Install

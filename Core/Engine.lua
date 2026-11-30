@@ -55,6 +55,21 @@ function S.Locked()
     return not ok or locked ~= false
 end
 
+-- EllesmereUI Chat hides Blizzard's chat text and shows its own copy, taken from AddMessage's arguments, with
+-- Blizzard's invisible link hit-zones kept under it. Editing Blizzard's stored line afterwards would not show and
+-- could shift those hit-zones, so while it is loaded the post-hook edits nothing (event filters still work: they
+-- change the text before AddMessage). Its own "Shortened channel names" option covers the channel tags.
+S.FOREIGN_CHAT = "EllesmereUIChat"
+local foreign
+function S.ForeignChat()
+    if foreign ~= nil then return foreign end
+    local loaded = C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded(S.FOREIGN_CHAT)
+    if loaded then foreign = true end
+    return loaded and true or false
+end
+-- Every non-load-on-demand addon is in by PLAYER_LOGIN: settle the answer then.
+S.On("PLAYER_LOGIN", function() foreign = nil; foreign = S.ForeignChat() end)
+
 local function Untouchable(msg)
     return type(msg) ~= "string" or msg:find("|Hquestie", 1, true) ~= nil
 end
@@ -133,7 +148,7 @@ function S.Rewrite(msg, typeID)
 end
 
 local function OnAddMessage(frame, msg, _, _, _, typeID)
-    if printing or Untouchable(msg) or not S.Accessible(msg) or S.Locked() then return end
+    if printing or S.ForeignChat() or Untouchable(msg) or not S.Accessible(msg) or S.Locked() then return end
     local out = S.Rewrite(msg, typeID)
     if out == msg then return end
     local function Same(m) return S.Accessible(m) and m == msg end

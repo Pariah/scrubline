@@ -136,10 +136,23 @@ local function Row(card, i, def, width)
         row.switch = W.Switch(row)
         row.switch:SetPoint("RIGHT", -CTRL_PAD, 0)
         row.sample:SetPoint("RIGHT", row.switch, "LEFT", -20, 0)
-        row:SetScript("OnClick", function(self) S.SetOn(self.def.key, not S.IsOn(self.def.key)) end)
+        row:SetScript("OnClick", function(self)
+            if self.blocked then return end
+            S.SetOn(self.def.key, not S.IsOn(self.def.key))
+        end)
     end
-    row:SetScript("OnEnter", function(self) self.label:SetTextColor(T.RGBA(C.text)) end)
-    row:SetScript("OnLeave", function(self) self.label:SetTextColor(T.RGBA(C.label)) end)
+    row:SetScript("OnEnter", function(self)
+        self.label:SetTextColor(T.RGBA(C.text))
+        if self.blocked then
+            W.Tip(self, "EllesmereUI Chat hides Blizzard's chat text and shows its own copy of each line, taken before "
+                .. "Scrubline could change it. Editing the hidden line would not show and could shift where links "
+                .. "click, so Scrubline leaves these lines alone while EllesmereUI Chat is loaded.")
+        end
+    end)
+    row:SetScript("OnLeave", function(self)
+        self.label:SetTextColor(T.RGBA(C.label))
+        GameTooltip:Hide()
+    end)
     function row:Refresh()
         local d = self.def
         if self.seg then
@@ -147,8 +160,13 @@ local function Row(card, i, def, width)
             self.sample:Set(d.before, d.after[S.db.honor] or "")
             self.sample:SetDim(false)
         else
-            local on = S.IsOn(d.key)
+            -- Filters that only work after the line is built can't reach EllesmereUI Chat's display (Engine.lua).
+            self.blocked = d.foreignNote ~= nil and S.ForeignChat()
+            local on = S.IsOn(d.key) and not self.blocked
+            self.switch:SetShown(not self.blocked)
             self.switch:SetOn(on)
+            self.desc:SetText(self.blocked and d.foreignNote or d.desc)
+            self.desc:SetTextColor(T.RGBA(self.blocked and C.low or C.dim))
             self.sample:Set(d.before, d.after)
             self.sample:SetDim(not on)
         end
@@ -238,6 +256,7 @@ function About.Build(page)
         { "Boss fights", "While chat is locked down in an encounter, lines pass through untouched." },
         { "Questie", "Lines with Questie links are left exactly as they are." },
         { "Chat Cleaner", "Don't run both: they rewrite the same lines." },
+        { "EllesmereUI Chat", "Channel tags and names are left to it; every other filter works." },
     })
 end
 function About.Refresh() end
