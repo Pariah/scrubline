@@ -1,0 +1,23 @@
+## Interface: 16001
+## Title: |cff5fd3c8Scrub|rline
+## Notes: Shorter, tidier system lines in chat: loot, money, experience, reputation, quests, channels, names.
+## Author: Xpariah
+## Version: 0.1.0
+## Category: Chat
+## IconTexture: Interface\AddOns\Scrubline\Media\Textures\Logo64
+## SavedVariables: ScrublineDB
+
+# Core: namespace, settings, events; text helpers; the filter engine (event filters + AddMessage post-hook)
+Core\Init.lua
+Core\Text.lua
+Core\Engine.lua
+
+# Filters, one section each. New filters go here (S.AddFilter).
+Filters\Loot.lua
+Filters\Progress.lua
+Filters\Chat.lua
+
+# Look and the options window
+UI\Theme.lua
+UI\Widgets.lua
+UI\Options.lua

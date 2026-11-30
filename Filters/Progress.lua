@@ -1,0 +1,183 @@
+-- Progress: Experience, Reputation, Quests, Achievements, Learning (spells), Learning (crafting).
+local _, S = ...
+local G, Match, Paint = S.G, S.Match, S.Paint
+
+local function C(hex, text) return "|cff" .. hex .. text .. "|r" end
+
+--------------------------------------------------------------------------------
+-- Experience
+--------------------------------------------------------------------------------
+-- Level up: Blizzard prints it straight to the window (no event), so it is a `direct` rule too.
+local function LevelUp(msg)
+    local fmt = G("LEVEL_UP")
+    if not fmt then return end
+    local pattern = S.Pattern(fmt)
+    -- The level is a coloured link: match any link where the string has one.
+    if fmt:find("|H", 1, true) then
+        pattern = S.Pattern((fmt:gsub("|c%x%x%x%x%x%x%x%x|H.-|h.-|h|r", "\003")))
+        pattern = pattern:gsub("\003", "(|c%%x+|H.-|h.-|h|r)")
+    end
+    local caps = { msg:match(pattern) }
+    if not caps[1] then return end
+    for _, v in ipairs(caps) do
+        if v:find("|H", 1, true) then return Paint("off", "!") .. S.Unbracket(v) .. Paint("white", "!") end
+    end
+    return Paint("off", "!") .. Paint("white", G("LEVEL", "Level") .. " " .. caps[#caps] .. "!")
+end
+
+local XP = function() return G("XP", "XP") end
+
+S.AddFilter({
+    key = "experience", section = "progress", title = "Experience",
+    desc = "Kills, exploration and level-ups. Bonus details dropped.",
+    before = C("6f6fff", "Defias Thug dies, you gain 120 experience. (+60 exp Rested bonus)"),
+    after = Paint("dim", "+") .. " " .. Paint("white", "120") .. " " .. Paint("white", "XP:") .. " " .. Paint("subject", "Defias Thug"),
+    events = {
+        CHAT_MSG_COMBAT_XP_GAIN = function(msg)
+            -- Every rested / group / raid variant starts with the base line, so match its start only.
+            local caps = { Match("COMBATLOG_XPGAIN_FIRSTPERSON", msg, true) }
+            if caps[1] then
+                local n, rest = S.Split(unpack(caps))
+                if n and rest[1] then return S.Amount(n, XP(), S.Subject(rest[1])) end
+            end
+            local n = Match("COMBATLOG_XPGAIN_FIRSTPERSON_UNNAMED", msg, true)
+            if n then return S.Amount(n, XP()) end
+        end,
+        CHAT_MSG_SYSTEM = function(msg)
+            local caps = { Match("ERR_ZONE_EXPLORED_XP", msg, true) }
+            if caps[1] then
+                local n, rest = S.Split(unpack(caps))
+                if n and rest[1] then return S.Amount(n, XP(), S.Subject(rest[1])) end
+            end
+            -- Quest XP is also reported in the XP channel.
+            if Match("ERR_QUEST_REWARD_EXP_I", msg) then return S.HIDE end
+            return LevelUp(msg)
+        end,
+    },
+    direct = LevelUp,
+})
+
+--------------------------------------------------------------------------------
+-- Reputation
+--------------------------------------------------------------------------------
+local function Rep() return G("REPUTATION", "Reputation") end
+
+S.AddFilter({
+    key = "reputation", section = "progress", title = "Reputation",
+    desc = "Gains and losses with every faction.",
+    before = C("8080ff", "Your Stormwind reputation has increased by 25."),
+    after = Paint("dim", "+") .. " " .. Paint("white", "25") .. " " .. Paint("white", "Reputation:") .. " Stormwind",
+    events = {
+        CHAT_MSG_COMBAT_FACTION_CHANGE = function(msg)
+            local caps = { Match("FACTION_STANDING_INCREASED", msg, true) }
+            if caps[1] then
+                local n, rest = S.Split(unpack(caps))
+                if n and rest[1] then return S.Amount(n, Rep(), S.Bare(rest[1])) end
+            end
+            caps = { Match("FACTION_STANDING_DECREASED", msg, true) }
+            if caps[1] then
+                local n, rest = S.Split(unpack(caps))
+                if n and rest[1] then return S.Loss(n, Rep(), S.Bare(rest[1])) end
+            end
+            local faction = Match("FACTION_STANDING_INCREASED_GENERIC", msg)
+            if faction then return S.Paint("dim", "+ " .. Rep() .. ":") .. " " .. S.Bare(faction) end
+            faction = Match("FACTION_STANDING_DECREASED_GENERIC", msg)
+            if faction then return S.Loss(nil, Rep(), S.Bare(faction)) end
+        end,
+    },
+})
+
+--------------------------------------------------------------------------------
+-- Quests (system lines only: players' chat is never searched)
+--------------------------------------------------------------------------------
+local NOT_COMPLETIONS = { "ERR_QUEST_ALREADY_DONE", "ERR_QUEST_ALREADY_DONE_DAILY", "ERR_QUEST_FAILED_TOO_MANY_DAILY_QUESTS_I",
+    "NO_DAILY_QUESTS_REMAINING" }
+
+S.AddFilter({
+    key = "quests", section = "progress", title = "Quests",
+    desc = "Accepted and completed quests.",
+    before = C("ffff00", "Quest accepted: The Defias Brotherhood"),
+    after = Paint("dim", "+") .. " " .. Paint("white", "Accepted:") .. " " .. Paint("subject", "The Defias Brotherhood"),
+    events = {
+        CHAT_MSG_SYSTEM = function(msg)
+            local name = Match("ERR_COMPLETED_TRANSMOG_SET_S", msg)
+            if name then return S.Labeled(G("COMPLETE", "Complete"), S.Subject(name)) end
+            name = Match("ERR_QUEST_ACCEPTED_S", msg)
+            if name then return S.Labeled(G("CALENDAR_STATUS_ACCEPTED", "Accepted"), S.Subject(name)) end
+            for _, key in ipairs(NOT_COMPLETIONS) do
+                if Match(key, msg) then return end
+            end
+            name = Match("ERR_QUEST_COMPLETE_S", msg)
+            if name then return S.Labeled(G("COMPLETE", "Complete"), S.Subject(name)) end
+        end,
+    },
+})
+
+--------------------------------------------------------------------------------
+-- Achievements. The event text still has "%s" where Blizzard puts the player link afterwards; it stays.
+--------------------------------------------------------------------------------
+local lastAchievement = setmetatable({}, { __mode = "k" }) -- [chat window] = last line, to drop the guild copy
+
+local function Achievement(msg, ctx)
+    local who, what = Match("ACHIEVEMENT_BROADCAST", msg)
+    if not who then return end
+    ctx.perFrame = true
+    if ctx.frame and lastAchievement[ctx.frame] == msg then return S.HIDE end
+    if ctx.frame then lastAchievement[ctx.frame] = msg end
+    what = S.Subject(what):gsub("%%", "%%%%")
+    if who ~= "%s" then who = S.Bare(who):gsub("%%", "%%%%") end
+    return S.Note(who, what)
+end
+
+S.AddFilter({
+    key = "achievements", section = "progress", title = "Achievements",
+    desc = "One short line, guild copies only once.",
+    before = C("ffff00", "|cffc69b6d[Brakka]|r has earned the achievement |cffffff00[Level 20]|r!"),
+    after = Paint("off", "!") .. "|cffc69b6dBrakka|r" .. Paint("dim", ":") .. " |cffffff00Level 20|r",
+    events = { CHAT_MSG_ACHIEVEMENT = Achievement, CHAT_MSG_GUILD_ACHIEVEMENT = Achievement },
+})
+
+--------------------------------------------------------------------------------
+-- Learning (spells): new and unlearned spell lines are hidden.
+--------------------------------------------------------------------------------
+local SPELL_LINES = { "ERR_LEARN_ABILITY_S", "ERR_LEARN_PASSIVE_S", "ERR_LEARN_SPELL_S", "ERR_SPELL_UNLEARNED_S" }
+local function Spell(msg)
+    for _, key in ipairs(SPELL_LINES) do
+        if Match(key, msg) then return S.HIDE end
+    end
+end
+
+S.AddFilter({
+    key = "spells", section = "progress", title = "Learning (spells)",
+    desc = "Hides \"You have learned a new spell\" and unlearned lines.",
+    before = C("ffff00", "You have learned a new spell: Sinister Strike (Rank 3)."),
+    after = "hidden",
+    events = { CHAT_MSG_SYSTEM = Spell },
+    direct = Spell,
+})
+
+--------------------------------------------------------------------------------
+-- Learning (crafting)
+--------------------------------------------------------------------------------
+local function Recipe(msg)
+    local craft = Match("ERR_LEARN_RECIPE_S", msg)
+    if craft then return S.Labeled(G("TRADE_SKILLS_LEARNED_TAB", "Learned"), S.Subject(craft)) end
+end
+
+S.AddFilter({
+    key = "tradeskills", section = "progress", title = "Learning (crafting)",
+    desc = "Skill-ups and new recipes.",
+    before = C("5555ff", "Your skill in Cooking has increased to 125."),
+    after = Paint("dim", "+") .. " |cff5555ffCooking|r " .. Paint("off", "(125)"),
+    events = {
+        CHAT_MSG_SKILL = function(msg)
+            local caps = { Match("SKILL_RANK_UP", msg) }
+            if caps[1] then
+                local n, rest = S.Split(unpack(caps))
+                if n and rest[1] then return S.Paint("dim", "+") .. " " .. rest[1] .. " " .. Paint("off", "(" .. n .. ")") end
+            end
+        end,
+        CHAT_MSG_SYSTEM = Recipe,
+    },
+    direct = Recipe,
+})

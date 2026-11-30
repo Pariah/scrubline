@@ -1,0 +1,28 @@
+# Scrubline
+
+Shorter, tidier system lines in chat. For WoW Forever.
+
+- **Loot**: `You receive loot: [Linen Cloth]x3.` becomes `+ Linen Cloth (3)`; others' loot, currency and new mounts too.
+- **Money**: Blizzard's money lines go; every change to your gold prints one line with coin icons, summed at vendors
+  and the mailbox.
+- **Honor**: as is, shortened (`+ 12 Honor: Defias Rogue`) or hidden.
+- **Auctions**: "Auction created" lines wait while the Auction House is open, then one summary.
+- **Experience, reputation, quests, achievements, skills**: one short line each. New-spell spam is hidden.
+- **Chat**: `[Party]` becomes `P`, `[2. Trade - City]` becomes `2.`, player names lose their brackets.
+- **Status**: AFK, DND and rested as short tags. "You are not in a raid group" spam is hushed inside instances.
+
+Every filter has its own switch in `/scrub` (or `/scrubline`, or Options > AddOns > Scrubline), with a before / after
+sample. Changes apply at once.
+
+What players type is never changed, apart from the channel tag and name brackets. During boss encounters, while chat
+is locked down, every line passes through untouched. Lines with Questie links are left alone.
+
+Inspired by Chat Cleaner by Lars Norberg. Scrubline is an independent rewrite; don't run both.
+
+## Install
+
+Copy the `Scrubline` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Bundled fonts keep their own licences, see [THIRD_PARTY.md](THIRD_PARTY.md).
