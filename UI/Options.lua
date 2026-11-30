@@ -5,9 +5,10 @@ local _, S = ...
 local T, W = S.Theme, S.W
 local C = T.C
 
-local WIN_W, WIN_H, SIDE_W, HEAD_H, FOOT_H = 1000, 640, 210, 96, 52
+local WIN_W, WIN_H, SIDE_W, HEAD_H, FOOT_H = 1120, 640, 210, 96, 52
 local PAD_L, PAD_R = 32, 34
-local ROW_H, LABEL_W, CTRL_PAD = 64, 200, 18
+-- ROW_H is the least a filter row gets: rows grow to fit their description (Filters.Layout).
+local ROW_H, LABEL_W, CTRL_PAD, ROW_TOP, ROW_BOTTOM = 64, 260, 18, 14, 12
 
 local O -- the window
 
@@ -37,7 +38,8 @@ local function Confirm(button, label, armed, fn)
     end)
 end
 
--- Numbered section heading: "01  LOOT & MONEY ----------"
+-- Numbered section heading: "01  LOOT & MONEY ----------". Returns the next y and the number (which anchors the rest,
+-- so moving it moves the heading).
 local function Heading(parent, y, n, text)
     local num = T.Text(parent, "mono", 11, C.dim)
     num:SetPoint("TOPLEFT", parent, "TOPLEFT", PAD_L, y)
@@ -50,14 +52,14 @@ local function Heading(parent, y, n, text)
     rule:SetHeight(T.Px(parent))
     rule:SetPoint("LEFT", fs, "RIGHT", 10, 0)
     rule:SetPoint("RIGHT", parent, "RIGHT", -PAD_R, 0)
-    return y - 26
+    return y - 26, num
 end
 
 -- A card: rounded box that rows stack into.
-local function Card(parent, y, rows, width)
+local function Card(parent, y, width, height)
     local card = CreateFrame("Frame", nil, parent)
     card:SetPoint("TOPLEFT", parent, "TOPLEFT", PAD_L, y)
-    card:SetSize(width, rows * ROW_H)
+    card:SetSize(width, height)
     T.Box(card, 8, C.card, C.cardBorder)
     return card
 end
@@ -67,7 +69,8 @@ end
 --------------------------------------------------------------------------------
 local Filters = {}
 
--- The before / after sample: two lines in the game's chat font, "was" and "now" in small mono.
+-- The before / after sample: two lines in the game's chat font, "was" and "now" in small mono. A hidden result shows
+-- a quiet "hidden" on the "now" line.
 local function Sample(row)
     local box = CreateFrame("Frame", nil, row)
     box:SetHeight(44)
@@ -84,13 +87,15 @@ local function Sample(row)
         fs:SetJustifyH("LEFT")
         fs:SetPoint("LEFT", k, "LEFT", 34, 0)
         fs:SetPoint("RIGHT", box, "RIGHT", -10, 0)
-        local gone = T.Text(box, "medium", 11.5, C.dim)
-        gone:SetPoint("LEFT", k, "LEFT", 34, 0)
-        gone:SetText("hidden")
-        return fs, gone
+        return fs, k
     end
     box.was = Line("WAS", -9)
-    box.now, box.gone = Line("NOW", -26)
+    local nowTag
+    box.now, nowTag = Line("NOW", -26)
+    box.gone = T.Text(box, "medium", 11.5, C.dim)
+    box.gone:SetPoint("LEFT", nowTag, "LEFT", 34, 0)
+    box.gone:SetText("hidden")
+    box.gone:Hide()
     function box:Set(before, after)
         self.was:SetText(before)
         local hidden = after == "hidden"
@@ -106,7 +111,6 @@ end
 
 local function Row(card, i, def, width)
     local row = CreateFrame("Button", nil, card)
-    row:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -(i - 1) * ROW_H)
     row:SetSize(width, ROW_H)
     if i > 1 then
         local t = row:CreateTexture(nil, "ARTWORK")
@@ -117,7 +121,7 @@ local function Row(card, i, def, width)
     end
     row.def = def
     row.label = T.Text(row, "semibold", 13, C.label)
-    row.label:SetPoint("TOPLEFT", CTRL_PAD, -14)
+    row.label:SetPoint("TOPLEFT", CTRL_PAD, -ROW_TOP)
     row.label:SetText(def.title)
     row.desc = T.Text(row, "medium", 11.5, C.dim)
     row.desc:SetPoint("TOPLEFT", row.label, "BOTTOMLEFT", 0, -4)
@@ -171,6 +175,11 @@ local function Row(card, i, def, width)
             self.sample:SetDim(not on)
         end
     end
+    -- Tall enough for the label and the wrapped description (the EllesmereUI note can be longer than the text).
+    function row:Measure()
+        local h = ROW_TOP + self.label:GetStringHeight() + 4 + self.desc:GetStringHeight() + ROW_BOTTOM
+        return math.max(ROW_H, math.ceil(h))
+    end
     return row
 end
 
@@ -181,26 +190,56 @@ function Filters.Build(page)
     local body = scroll.content
     local width = WIN_W - SIDE_W - 2 - PAD_L - PAD_R
     body:SetWidth(WIN_W - SIDE_W - 2)
-    page.rows = {}
-    local y = -22
+    page.rows, page.sections = {}, {}
     for n, sec in ipairs(SECTIONS) do
         local defs = {}
         for _, def in ipairs(S.filterList) do
             if def.section == sec.key then defs[#defs + 1] = def end
         end
         if #defs > 0 then
-            y = Heading(body, y, n, sec.title)
-            local card = Card(body, y, #defs, width)
-            for i, def in ipairs(defs) do page.rows[#page.rows + 1] = Row(card, i, def, width) end
-            y = y - #defs * ROW_H - 26
+            local _, num = Heading(body, 0, n, sec.title)
+            local block = { num = num, card = Card(body, 0, width, #defs * ROW_H), rows = {} }
+            for i, def in ipairs(defs) do
+                local row = Row(block.card, i, def, width)
+                block.rows[i] = row
+                page.rows[#page.rows + 1] = row
+            end
+            page.sections[#page.sections + 1] = block
         end
     end
-    scroll:SetContentHeight(-y)
     page.scroll = scroll
+    page.body = body
+end
+
+-- Stack headings, cards and rows from the rows' measured heights. Text sizes are only right once the fonts have
+-- loaded, so this runs on every refresh and again a frame later.
+function Filters.Layout(page)
+    local body = page.body
+    local y = -22
+    for _, block in ipairs(page.sections) do
+        block.num:ClearAllPoints()
+        block.num:SetPoint("TOPLEFT", body, "TOPLEFT", PAD_L, y)
+        y = y - 26
+        block.card:ClearAllPoints()
+        block.card:SetPoint("TOPLEFT", body, "TOPLEFT", PAD_L, y)
+        local top = 0
+        for _, row in ipairs(block.rows) do
+            local h = row:Measure()
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", block.card, "TOPLEFT", 0, -top)
+            row:SetHeight(h)
+            top = top + h
+        end
+        block.card:SetHeight(top)
+        y = y - top - 26
+    end
+    page.scroll:SetContentHeight(-y)
 end
 
 function Filters.Refresh(page)
     for _, row in ipairs(page.rows) do row:Refresh() end
+    Filters.Layout(page)
+    C_Timer.After(0, function() Filters.Layout(page) end)
 end
 
 function Filters.Count()
@@ -229,8 +268,7 @@ function About.Build(page)
     y = y - math.max(math.ceil(fs:GetStringHeight()), 40) - 26
 
     local function Table(entries, mono)
-        local card = Card(page, y, #entries, width)
-        card:SetHeight(#entries * 44)
+        local card = Card(page, y, width, #entries * 44)
         for i, e in ipairs(entries) do
             local k = T.Text(card, mono and "mono" or "semibold", mono and 12 or 13, C.text)
             k:SetPoint("TOPLEFT", CTRL_PAD, -(i - 1) * 44 - 15)

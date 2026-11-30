@@ -2,7 +2,7 @@
 -- the current choice.
 --   W.Button(parent, text, o)              o: width, height, style ("default" | "ghost"), onClick, tip
 --   W.Switch(parent)                       bone pill switch; :SetOn(bool)
---   W.Segmented(parent, options, get, set) pill group; options { {key, text} }
+--   W.Segmented(parent, options, get, set) pill group; options { {key, text} }; re-measures on show / :Refresh()
 --   W.Scroll(parent)                       scroll frame; .content is the child to fill, :SetContentHeight(h)
 --   W.Brand(frame, w, h, logoX, size, ver) ruled-paper brand block: double margin, hairlines, ghost logo, logo, word
 local _, S = ...
@@ -92,7 +92,6 @@ function W.Segmented(parent, options, get, set)
     f:SetHeight(30)
     T.Box(f, 7, C.field, C.border)
     f.buttons = {}
-    local x = 3
     for i, opt in ipairs(options) do
         local b = CreateFrame("Button", nil, f)
         b.key = opt[1]
@@ -100,17 +99,28 @@ function W.Segmented(parent, options, get, set)
         b.text = T.Text(b, "semibold", 12, C.quiet)
         b.text:SetPoint("CENTER")
         b.text:SetText(opt[2])
-        local w = math.ceil(b.text:GetStringWidth()) + 24
-        b:SetSize(math.max(w, 44), 24)
-        b:SetPoint("LEFT", f, "LEFT", x, 0)
-        x = x + b:GetWidth() + 2
         b:SetScript("OnClick", function(self) set(self.key); f:Refresh() end)
         b:SetScript("OnEnter", function(self) if self.key ~= get() then self.text:SetTextColor(T.RGBA(C.text)) end end)
         b:SetScript("OnLeave", function(self) if self.key ~= get() then self.text:SetTextColor(T.RGBA(C.quiet)) end end)
         f.buttons[i] = b
     end
-    f:SetWidth(x + 1)
+    -- Pills are sized from their labels, but Manrope isn't loaded the first time a label is measured (the width
+    -- comes back near 0), so measure again on show, on every refresh and one frame later, like W.Button does.
+    local function Layout()
+        local x = 3
+        for _, b in ipairs(f.buttons) do
+            b:SetSize(math.max(math.ceil(b.text:GetStringWidth()) + 24, 44), 24)
+            b:ClearAllPoints()
+            b:SetPoint("LEFT", f, "LEFT", x, 0)
+            x = x + b:GetWidth() + 2
+        end
+        f:SetWidth(x + 1)
+    end
+    Layout()
+    f:HookScript("OnShow", function() Layout(); C_Timer.After(0, Layout) end)
     function f:Refresh()
+        Layout()
+        C_Timer.After(0, Layout)
         local cur = get()
         for _, b in ipairs(self.buttons) do
             local on = b.key == cur
