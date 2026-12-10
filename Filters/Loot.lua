@@ -105,6 +105,19 @@ S.Coins = Coins
 
 local function Escape(s) return (s:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")) end
 
+-- An amount ends the line or is followed by punctuation or the next amount ("1 Gold, 24 Silver."). A word after it
+-- means a name that merely holds a coin word ("Quest accepted: Return 10 Silver Ingots").
+local function StandsAlone(msg, pattern)
+    local from = 1
+    while true do
+        local _, e = msg:find(pattern, from)
+        if not e then return false end
+        local after = msg:sub(e + 1)
+        if after:find("^%s*$") or after:find("^%s*%p") or after:find("^%s+%d") then return true end
+        from = e + 1
+    end
+end
+
 -- Does a system line carry an amount of money (words, coin icons, or colour-blind symbols)?
 local function HasMoney(msg)
     if msg:find("UI%-GoldIcon") or msg:find("UI%-SilverIcon") or msg:find("UI%-CopperIcon") then return true end
@@ -112,7 +125,7 @@ local function HasMoney(msg)
     if sep then msg = msg:gsub("(%d)" .. Escape(sep) .. "(%d)", "%1%2") end
     for _, key in ipairs({ "GOLD_AMOUNT", "SILVER_AMOUNT", "COPPER_AMOUNT" }) do
         local fmt = G(key)
-        if fmt and msg:find(S.Pattern(fmt, true):sub(2)) then return true end
+        if fmt and StandsAlone(msg, S.Pattern(fmt, true):sub(2)) then return true end
     end
     if GetCVar and GetCVar("colorblindMode") == "1" then
         for _, key in ipairs({ "GOLD_AMOUNT_SYMBOL", "SILVER_AMOUNT_SYMBOL", "COPPER_AMOUNT_SYMBOL" }) do
