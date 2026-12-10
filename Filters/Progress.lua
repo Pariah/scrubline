@@ -146,18 +146,36 @@ local SPELL_LINES = {
 }
 local QUIET = 1
 -- One burst: each distinct line once, however many windows it reached (the direct path runs per window).
-local burst = { seen = {}, learned = {}, unlearned = {}, gen = 0 }
+local burst = { seen = {}, learned = {}, unlearned = {}, gen = 0, talent = false, trainer = false }
 
--- "Sinister Strike (Rank 3)" -> "Sinister Strike 3"; Rank 1 is just the name. Works inside a spell link too.
-local function Ranked(name)
+-- "Sinister Strike (Rank 3)" -> "Sinister Strike 3"; Rank 1 is just the name; with keep = false no rank at all.
+-- Works inside a spell link too.
+local function Ranked(name, keep)
     local rank = G("RANK", "Rank"):gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")
-    return (name:gsub("%s*%(" .. rank .. " (%d+)%)", function(n) return n == "1" and "" or " " .. n end))
+    return (name:gsub("%s*%(" .. rank .. " (%d+)%)", function(n) return (keep and n ~= "1") and " " .. n or "" end))
 end
 
+-- A talent or spec swap re-learns spells at whatever rank: there the rank is noise. A swap is told apart by the
+-- talent events around the burst (before or after it: their order against the spell lines isn't known), a trainer
+-- visit by the trainer window. The trainer wins: ranks are what you bought there.
+local TALENT_EVENTS = {
+    "TRAIT_CONFIG_UPDATED", "SELECTED_LOADOUT_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED",
+    "ACTIVE_PLAYER_SPECIALIZATION_CHANGED", "PLAYER_TALENT_UPDATE",
+}
+local TALENT_NEAR = 3
+local lastTalent = -math.huge
+
+local talentWatch = CreateFrame("Frame")
+for _, event in ipairs(TALENT_EVENTS) do pcall(talentWatch.RegisterEvent, talentWatch, event) end
+talentWatch:SetScript("OnEvent", function()
+    lastTalent = GetTime()
+    if #burst.learned + #burst.unlearned > 0 then burst.talent = true end
+end)
+
 -- "+ Spells: Sinister Strike 3, Gouge, Evasion"
-local function SpellLine(sign, names)
+local function SpellLine(sign, names, keep)
     local list = {}
-    for i, name in ipairs(names) do list[i] = S.Subject(Ranked(name)) end
+    for i, name in ipairs(names) do list[i] = S.Subject(Ranked(name, keep)) end
     return Paint("dim", sign) .. " " .. Paint("white", G("SPELLS", "Spells") .. ":") .. " "
         .. table.concat(list, Paint("dim", ", "))
 end
@@ -165,16 +183,19 @@ end
 local function SpellSummary(gen)
     if gen ~= burst.gen then return end
     local learned, unlearned = burst.learned, burst.unlearned
-    burst.seen, burst.learned, burst.unlearned = {}, {}, {}
+    local keep = burst.trainer or not burst.talent
+    burst.seen, burst.learned, burst.unlearned, burst.talent, burst.trainer = {}, {}, {}, false, false
     if not S.IsOn("spells") then return end
-    if #unlearned > 0 then S.Print("SYSTEM", SpellLine("-", unlearned)) end
-    if #learned > 0 then S.Print("SYSTEM", SpellLine("+", learned)) end
+    if #unlearned > 0 then S.Print("SYSTEM", SpellLine("-", unlearned, keep)) end
+    if #learned > 0 then S.Print("SYSTEM", SpellLine("+", learned, keep)) end
 end
 
 local function Spell(msg)
     for _, line in ipairs(SPELL_LINES) do
         local name = Match(line[1], msg)
         if name then
+            if S.open[S.NPC.trainer] then burst.trainer = true end
+            if GetTime() - lastTalent <= TALENT_NEAR then burst.talent = true end
             if not burst.seen[msg] then
                 burst.seen[msg] = true
                 local list = burst[line[2]]
