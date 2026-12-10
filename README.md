@@ -9,7 +9,7 @@ Shorter, tidier system lines in chat. For WoW Forever.
 - **Honor**: as is, shortened (`+ 12 Honor: Defias Rogue`) or hidden.
 - **Auctions**: "Auction created" lines wait while the Auction House is open, then one summary.
 - **Experience, reputation, quests, achievements, skills**: one short line each. New-spell spam becomes one
-  `+ Spells (12)` line.
+  line: `+ Spells: Sinister Strike 3, Gouge, Evasion`.
 - **Group and friends**: `R + Vex` / `P - Kira` for joins and leaves, a status dot for friends, guild and Battle.net
   friends coming online or going offline. Names in class colour.
 - **Chat**: `[Party]` becomes `P`, `[2. Trade - City]` becomes `2.`, player names lose their brackets.

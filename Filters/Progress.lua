@@ -138,7 +138,7 @@ S.AddFilter({
 })
 
 --------------------------------------------------------------------------------
--- Learning (spells): new and unlearned spell lines are hidden, then summed once the burst goes quiet.
+-- Learning (spells): new and unlearned spell lines are hidden, then listed in one line once the burst goes quiet.
 --------------------------------------------------------------------------------
 local SPELL_LINES = {
     { "ERR_LEARN_ABILITY_S", "learned" }, { "ERR_LEARN_PASSIVE_S", "learned" }, { "ERR_LEARN_SPELL_S", "learned" },
@@ -148,12 +148,18 @@ local QUIET = 1
 -- One burst: each distinct line once, however many windows it reached (the direct path runs per window).
 local burst = { seen = {}, learned = {}, unlearned = {}, gen = 0 }
 
+-- "Sinister Strike (Rank 3)" -> "Sinister Strike 3"; Rank 1 is just the name. Works inside a spell link too.
+local function Ranked(name)
+    local rank = G("RANK", "Rank"):gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")
+    return (name:gsub("%s*%(" .. rank .. " (%d+)%)", function(n) return n == "1" and "" or " " .. n end))
+end
+
+-- "+ Spells: Sinister Strike 3, Gouge, Evasion"
 local function SpellLine(sign, names)
-    local label = G("SPELLS", "Spells")
-    if #names == 1 then
-        return Paint("dim", sign) .. " " .. Paint("white", label .. ":") .. " " .. S.Subject(names[1])
-    end
-    return Paint("dim", sign) .. " " .. Paint("white", label) .. " " .. Paint("off", "(" .. #names .. ")")
+    local list = {}
+    for i, name in ipairs(names) do list[i] = S.Subject(Ranked(name)) end
+    return Paint("dim", sign) .. " " .. Paint("white", G("SPELLS", "Spells") .. ":") .. " "
+        .. table.concat(list, Paint("dim", ", "))
 end
 
 local function SpellSummary(gen)
@@ -184,9 +190,10 @@ end
 
 S.AddFilter({
     key = "spells", section = "progress", title = "Learning (spells)",
-    desc = "New and unlearned spell lines summed once the burst ends.",
+    desc = "New and unlearned spells listed in one line once the burst ends. Rank 1 is just the name.",
     before = C("ffff00", "You have learned a new spell: Sinister Strike (Rank 3)."),
-    after = Paint("dim", "+") .. " " .. Paint("white", "Spells") .. " " .. Paint("off", "(12)"),
+    after = Paint("dim", "+") .. " " .. Paint("white", "Spells:") .. " " .. Paint("subject", "Sinister Strike 3")
+        .. Paint("dim", ", ") .. Paint("subject", "Gouge"),
     events = { CHAT_MSG_SYSTEM = Spell },
     direct = Spell,
 })
