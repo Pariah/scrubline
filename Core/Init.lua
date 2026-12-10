@@ -89,10 +89,16 @@ S.open = {} -- [interaction type] = true while that window is open
 S.On("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", function(_, kind)
     if kind then S.open[kind] = true end
 end)
-S.On("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", function(_, kind)
+local function Close(kind)
     if not kind or not S.open[kind] then return end
     S.open[kind] = nil
     S.Notify("closed", kind)
+end
+S.On("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", function(_, kind) Close(kind) end)
+-- No NPC window survives a loading screen. If its HIDE never came, a window left "open" would mute money lines and
+-- hold auction lines until /reload: close it here (registered before Money's own PLAYER_ENTERING_WORLD reset).
+S.On("PLAYER_ENTERING_WORLD", function()
+    for kind in pairs(S.open) do Close(kind) end
 end)
 
 --------------------------------------------------------------------------------
