@@ -138,20 +138,55 @@ S.AddFilter({
 })
 
 --------------------------------------------------------------------------------
--- Learning (spells): new and unlearned spell lines are hidden.
+-- Learning (spells): new and unlearned spell lines are hidden, then summed once the burst goes quiet.
 --------------------------------------------------------------------------------
-local SPELL_LINES = { "ERR_LEARN_ABILITY_S", "ERR_LEARN_PASSIVE_S", "ERR_LEARN_SPELL_S", "ERR_SPELL_UNLEARNED_S" }
+local SPELL_LINES = {
+    { "ERR_LEARN_ABILITY_S", "learned" }, { "ERR_LEARN_PASSIVE_S", "learned" }, { "ERR_LEARN_SPELL_S", "learned" },
+    { "ERR_SPELL_UNLEARNED_S", "unlearned" },
+}
+local QUIET = 1
+-- One burst: each distinct line once, however many windows it reached (the direct path runs per window).
+local burst = { seen = {}, learned = {}, unlearned = {}, gen = 0 }
+
+local function SpellLine(sign, names)
+    local label = G("SPELLS", "Spells")
+    if #names == 1 then
+        return Paint("dim", sign) .. " " .. Paint("white", label .. ":") .. " " .. S.Subject(names[1])
+    end
+    return Paint("dim", sign) .. " " .. Paint("white", label) .. " " .. Paint("off", "(" .. #names .. ")")
+end
+
+local function SpellSummary(gen)
+    if gen ~= burst.gen then return end
+    local learned, unlearned = burst.learned, burst.unlearned
+    burst.seen, burst.learned, burst.unlearned = {}, {}, {}
+    if not S.IsOn("spells") then return end
+    if #unlearned > 0 then S.Print("SYSTEM", SpellLine("-", unlearned)) end
+    if #learned > 0 then S.Print("SYSTEM", SpellLine("+", learned)) end
+end
+
 local function Spell(msg)
-    for _, key in ipairs(SPELL_LINES) do
-        if Match(key, msg) then return S.HIDE end
+    for _, line in ipairs(SPELL_LINES) do
+        local name = Match(line[1], msg)
+        if name then
+            if not burst.seen[msg] then
+                burst.seen[msg] = true
+                local list = burst[line[2]]
+                list[#list + 1] = name
+            end
+            burst.gen = burst.gen + 1
+            local gen = burst.gen
+            C_Timer.After(QUIET, function() SpellSummary(gen) end)
+            return S.HIDE
+        end
     end
 end
 
 S.AddFilter({
     key = "spells", section = "progress", title = "Learning (spells)",
-    desc = "Hides \"You have learned a new spell\" and unlearned lines.",
+    desc = "New and unlearned spell lines summed once the burst ends.",
     before = C("ffff00", "You have learned a new spell: Sinister Strike (Rank 3)."),
-    after = "hidden",
+    after = Paint("dim", "+") .. " " .. Paint("white", "Spells") .. " " .. Paint("off", "(12)"),
     events = { CHAT_MSG_SYSTEM = Spell },
     direct = Spell,
 })

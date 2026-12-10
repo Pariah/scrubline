@@ -56,6 +56,129 @@ local function OwnItem(msg, list)
     end
 end
 
+--------------------------------------------------------------------------------
+-- Loot rolls. Choice lines trickle in while a roll runs: hidden. The result lines come in one burst when it ends,
+-- right before the winner line: held per item, then folded into the winner line. Registered before Loot, so the
+-- winner's "receives loot" line that follows can be dropped here.
+--------------------------------------------------------------------------------
+local CHOICES = {
+    "LOOT_ROLL_NEED_SELF", "LOOT_ROLL_GREED_SELF", "LOOT_ROLL_DISENCHANT_SELF", "LOOT_ROLL_PASSED_SELF_AUTO",
+    "LOOT_ROLL_PASSED_SELF", "LOOT_ROLL_NEED", "LOOT_ROLL_GREED", "LOOT_ROLL_DISENCHANT", "LOOT_ROLL_PASSED_AUTO",
+    "LOOT_ROLL_PASSED_AUTO_FEMALE", "LOOT_ROLL_PASSED",
+}
+-- The role-bonus form first: the plain Need pattern would take " + Role Bonus" as part of the name.
+local RESULTS = {
+    { "LOOT_ROLL_ROLLED_NEED_ROLE_BONUS", "need" }, { "LOOT_ROLL_ROLLED_NEED", "need" },
+    { "LOOT_ROLL_ROLLED_GREED", "greed" }, { "LOOT_ROLL_ROLLED_DE", "de" },
+}
+local ROLL_LABEL = { need = { "NEED", "Need" }, greed = { "GREED", "Greed" }, de = { "ROLL_DISENCHANT", "Disenchant" } }
+local SELF_KEY = "\001you"
+local FLUSH_AFTER, RECENT_FOR = 2, 10
+
+local rollsHeld = {} -- [item link] = { gen = n, { who, shown, kind, n }, ... }
+local rollsWon = {}  -- [item link] = { who = plain name or SELF_KEY, at = GetTime() }
+local rollGen = 0
+
+local function RollText(r)
+    if not r then return "" end
+    local l = ROLL_LABEL[r.kind]
+    return " " .. Paint("off", "(" .. G(l[1], l[2]) .. " " .. r.n .. ")")
+end
+
+local function TakeRoll(item, who)
+    local held = rollsHeld[item]
+    rollsHeld[item] = nil
+    if not held then return nil end
+    for _, r in ipairs(held) do
+        if r.who == who then return r end
+    end
+end
+
+-- No winner line came: say what the rolls were, in one line.
+local function FlushRolls(item, gen)
+    local held = rollsHeld[item]
+    if not held or held.gen ~= gen then return end
+    rollsHeld[item] = nil
+    if not S.IsOn("rolls") then return end
+    local parts = {}
+    for _, r in ipairs(held) do
+        local l = ROLL_LABEL[r.kind]
+        parts[#parts + 1] = S.Bare(r.shown) .. " " .. G(l[1], l[2]) .. " " .. r.n
+    end
+    S.Print("LOOT", Paint("off", "!") .. S.Subject(item) .. Paint("dim", ":") .. " " .. table.concat(parts, ", "))
+end
+
+-- The loot line right after a win names the same thing again.
+local function AfterWin(msg)
+    for _, list in ipairs({ SELF, OTHERS }) do
+        for _, key in ipairs(list) do
+            local caps = { Match(key, msg) }
+            if caps[1] then
+                local item, _, name = Parse(unpack(caps))
+                local won = item and rollsWon[item]
+                if not won then return end
+                local who = list == SELF and SELF_KEY or S.Plain(name or "")
+                if won.who == who and GetTime() - won.at <= RECENT_FOR then
+                    rollsWon[item] = nil
+                    return S.HIDE
+                end
+                return
+            end
+        end
+    end
+end
+
+local function Rolls(msg)
+    local item = Match("LOOT_ROLL_ALL_PASSED", msg)
+    if item then
+        rollsHeld[item] = nil
+        return Paint("dim", "-") .. " " .. S.Subject(item) .. " " .. Paint("off", "(" .. G("PASS", "Pass") .. ")")
+    end
+    item = Match("LOOT_ROLL_YOU_WON", msg)
+    if item then
+        local r = TakeRoll(item, S.Plain(UnitName("player") or ""))
+        rollsWon[item] = { who = SELF_KEY, at = GetTime() }
+        return Paint("dim", "+") .. " " .. S.Subject(item) .. RollText(r)
+    end
+    local who
+    who, item = Match("LOOT_ROLL_WON", msg)
+    if who and item then
+        local plain = S.Plain(who)
+        rollsWon[item] = { who = plain, at = GetTime() }
+        return S.Note(S.Bare(who), S.Subject(item) .. RollText(TakeRoll(item, plain)))
+    end
+    for _, res in ipairs(RESULTS) do
+        local caps = { Match(res[1], msg) }
+        if caps[1] then
+            local n, rest = S.Split(unpack(caps))
+            local rolled, by = rest[1], rest[2]
+            if n and rolled and by then
+                rollGen = rollGen + 1
+                local held = rollsHeld[rolled] or {}
+                held.gen = rollGen
+                held[#held + 1] = { who = S.Plain(by), shown = by, kind = res[2], n = n }
+                rollsHeld[rolled] = held
+                local gen = rollGen
+                C_Timer.After(FLUSH_AFTER, function() FlushRolls(rolled, gen) end)
+                return S.HIDE
+            end
+        end
+    end
+    for _, key in ipairs(CHOICES) do
+        if Match(key, msg) then return S.HIDE end
+    end
+    return AfterWin(msg)
+end
+
+S.AddFilter({
+    key = "rolls", section = "loot", title = "Loot rolls",
+    desc = "Need and greed picks hidden; each roll ends in one line: winner, item, roll.",
+    before = C("00aa00", "Need Roll - 87 for |cffa335ee[Gutripper]|r by Vex"),
+    after = Paint("off", "!") .. "Vex" .. Paint("dim", ":") .. " |cffa335eeGutripper|r " .. Paint("off", "(Need 87)"),
+    events = { CHAT_MSG_LOOT = Rolls },
+})
+S.rollsHeld, S.rollsWon = rollsHeld, rollsWon
+
 S.AddFilter({
     key = "loot", section = "loot", title = "Loot",
     desc = "Your loot, others' loot, currency, new mounts and pets.",

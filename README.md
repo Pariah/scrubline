@@ -5,9 +5,13 @@ Shorter, tidier system lines in chat. For WoW Forever.
 - **Loot**: `You receive loot: [Linen Cloth]x3.` becomes `+ Linen Cloth (3)`; others' loot, currency and new mounts too.
 - **Money**: Blizzard's money lines go; every change to your gold prints one line with coin icons, summed at vendors
   and the mailbox.
+- **Loot rolls**: need / greed picks are hidden and each roll ends in one line: `!Vex: Gutripper (Need 87)`.
 - **Honor**: as is, shortened (`+ 12 Honor: Defias Rogue`) or hidden.
 - **Auctions**: "Auction created" lines wait while the Auction House is open, then one summary.
-- **Experience, reputation, quests, achievements, skills**: one short line each. New-spell spam is hidden.
+- **Experience, reputation, quests, achievements, skills**: one short line each. New-spell spam becomes one
+  `+ Spells (12)` line.
+- **Group and friends**: `R + Vex` / `P - Kira` for joins and leaves, a status dot for friends, guild and Battle.net
+  friends coming online or going offline. Names in class colour.
 - **Chat**: `[Party]` becomes `P`, `[2. Trade - City]` becomes `2.`, player names lose their brackets.
 - **Status**: AFK, DND and rested as short tags. "You are not in a raid group" spam is hushed inside instances.
 

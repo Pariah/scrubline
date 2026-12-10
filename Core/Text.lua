@@ -45,6 +45,18 @@ function S.Bare(text)
     return text:match("^%[(.*)%]$") or text
 end
 
+-- "|cff..|Hplayer:Vex|h[Vex]|h|r" -> "Vex": colours, links and brackets gone (for comparing names).
+function S.Plain(text)
+    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h", ""):gsub("|h", "")
+    return (text:gsub("^%[(.*)%]$", "%1"))
+end
+
+-- 0..1 colour channels -> "rrggbb"
+function S.Hex(r, g, b)
+    local function c(v) return math.max(0, math.min(255, math.floor((v or 1) * 255 + 0.5))) end
+    return ("%02x%02x%02x"):format(c(r), c(g), c(b))
+end
+
 -- Numbers in captures: the first capture that reads as a number, and the others in order.
 function S.Split(...)
     local num, rest = nil, {}

@@ -9,7 +9,8 @@
 -- Nothing is touched while chat is locked down (boss encounters) or when the text is secret or carries a Questie link.
 --
 -- A filter is S.AddFilter{ key, events = { CHAT_MSG_X = fn }, direct = fn, display = fn, mode = fn }:
---   events[e](msg, ctx) -> nil (not mine), S.HIDE, or the new text. ctx = { frame, event, lineID }; set
+--   events[e](msg, ctx) -> nil (not mine), S.HIDE, or the new text. ctx = { frame, event, lineID, args } (args[1] is
+--     arg2, the sender; args[12] is arg13, a Battle.net account ID); set
 --     ctx.perFrame = true when the answer depends on the window (otherwise it is worked out once per line).
 --   direct(msg) -> same, for SYSTEM lines that reach a window without an event.
 --   display(msg) -> new text or nil, for every line in every window.
@@ -97,7 +98,7 @@ local function OnEvent(frame, event, msg, ...)
     local key = type(lineID) == "number" and lineID ~= 0 and lineID or nil
     local res = key and answers[key]
     if res == nil then
-        local ctx = { frame = frame, event = event, lineID = key }
+        local ctx = { frame = frame, event = event, lineID = key, args = { ... } }
         res = Answer(event, msg, ctx)
         if key and not ctx.perFrame then
             if answerCount > 300 then wipe(answers); answerCount = 0 end
@@ -177,14 +178,15 @@ function S.HookAllFrames()
     S.EachChatFrame(S.HookFrame)
 end
 
--- Our own lines (money, auction summaries) go to every window that shows `group`, in that group's colour.
+-- Our own lines (money, summaries, notices) go to every window that shows `group`, in that group's colour. Whisper
+-- pop-outs are left out: Blizzard keeps those to one conversation.
 function S.Print(group, text)
     local info = ChatTypeInfo and ChatTypeInfo[group]
     local r, g, b, id = 1, 1, 0, nil
     if info then r, g, b, id = info.r, info.g, info.b, info.id end
     printing = true
     S.EachChatFrame(function(f)
-        if f.ContainsMessageGroup and f:ContainsMessageGroup(group) then
+        if not f.privateMessageList and f.ContainsMessageGroup and f:ContainsMessageGroup(group) then
             local ok, err = pcall(f.AddMessage, f, text, r, g, b, id)
             if not ok then geterrorhandler()(err) end
         end

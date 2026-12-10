@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: |cff5fd3c8Scrub|rline
-## Notes: Shorter, tidier system lines in chat: loot, money, experience, reputation, quests, channels, names.
+## Notes: Shorter, tidier system lines in chat: loot, rolls, money, experience, reputation, quests, channels, names, friends.
 ## Author: Xpariah
 ## Version: 0.1.0
 ## Category: Chat
