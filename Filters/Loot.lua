@@ -362,6 +362,16 @@ local function Removed(n)
     return out
 end
 
+-- "A buyer has been found for your auction of X." comes as CHAT_MSG_SYSTEM on the legacy AH, but Forever's AH (the
+-- Mainline event set) prints it straight to the window from AUCTION_HOUSE_SHOW_NOTIFICATION, with a plain item name.
+local function Sold(msg)
+    local item = Match("ERR_AUCTION_SOLD_S", msg)
+    if not item then return end
+    local fmt = G("AUCTION_SOLD_MAIL_SUBJECT", "Auction successful: %s")
+    local head = fmt:gsub("%%s", ""):gsub("%s*$", "")
+    return Paint("off", "!") .. Paint("green", head) .. " " .. S.Subject(item)
+end
+
 S.Listen("closed", function(kind)
     if kind ~= S.NPC.auction then return end
     local started, removed = held.started, held.removed
@@ -386,13 +396,9 @@ S.AddFilter({
                 if open then held.removed = held.removed + 1 return S.HIDE end
                 return Removed(1)
             end
-            local item = Match("ERR_AUCTION_SOLD_S", msg)
-            if item then
-                local fmt = G("AUCTION_SOLD_MAIL_SUBJECT", "Auction successful: %s")
-                local head = fmt:gsub("%%s", ""):gsub("%s*$", "")
-                return Paint("off", "!") .. Paint("green", head) .. " " .. S.Subject(item)
-            end
+            return Sold(msg)
         end,
     },
+    direct = Sold,
 })
 S.auctionsHeld = held
