@@ -16,7 +16,7 @@ Shorter, tidier system lines in chat. For WoW Forever.
 - **Status**: AFK, DND and rested as short tags. "You are not in a raid group" spam is hushed inside instances.
 
 Every filter has its own switch in `/scrub` (or `/scrubline`, or Options > AddOns > Scrubline), with a before / after
-sample. Changes apply at once.
+sample. Changes apply at once. The About page has a switch for the options window's drop shadow.
 
 What players type is never changed, apart from the channel tag and name brackets. During boss encounters, while chat
 is locked down, every line passes through untouched. Lines with Questie links are left alone.

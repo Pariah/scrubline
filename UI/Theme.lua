@@ -58,11 +58,169 @@ function T.Text(parent, face, size, color, layer)
     return fs
 end
 
-function T.Px(frame)
-    if PixelUtil and PixelUtil.GetNearestPixelSize then
-        return PixelUtil.GetNearestPixelSize(1, frame:GetEffectiveScale(), 1)
+-- One screen pixel in a region's own units. Exactly one: PixelUtil.GetNearestPixelSize(1, ...) rounds a whole UI unit
+-- to pixels, which is two of them as soon as a unit covers more than 1.5 (big UI scale on a high-resolution screen).
+function T.Px(region)
+    local factor = PixelUtil and PixelUtil.GetPixelToUIUnitFactor and PixelUtil.GetPixelToUIUnitFactor()
+    if type(factor) ~= "number" or factor <= 0 or factor == math.huge then
+        local h = GetPhysicalScreenSize and select(2, GetPhysicalScreenSize())
+        factor = type(h) == "number" and h > 0 and 768 / h or nil
     end
-    return 1
+    local scale = region:GetEffectiveScale()
+    if not factor or type(scale) ~= "number" or scale <= 0 then return 1 end
+    return factor / scale
+end
+
+--------------------------------------------------------------------------------
+-- Pixel-true parts. One pixel worked out at one scale is a blurry fraction at another, so every hairline and text
+-- shadow is filed under its top-level window and sized again by T.Repixel(window) after that window's scale changes
+-- (the options window's fit-to-screen, the game's UI scale, a new resolution).
+--------------------------------------------------------------------------------
+local tracked = {} -- window -> { [region] = "row" | "column" | "shadow" }
+
+-- The region's ancestor that sits straight on UIParent (or the region itself).
+local function TopOf(region)
+    local r = region
+    while true do
+        local up = r:GetParent()
+        if not up or up == UIParent then return r end
+        r = up
+    end
+end
+
+local function Fit(region, kind)
+    local px = T.Px(region)
+    if kind == "row" then
+        region:SetHeight(px)
+    elseif kind == "column" then
+        region:SetWidth(px)
+    else
+        region:SetShadowOffset(px, -px)
+    end
+end
+
+local function Track(region, kind)
+    local top = TopOf(region)
+    local set = tracked[top]
+    if not set then
+        set = setmetatable({}, { __mode = "k" })
+        tracked[top] = set
+    end
+    set[region] = kind
+    Fit(region, kind)
+end
+
+-- Makes tex a one-pixel line: one pixel tall, or one wide with column. The engine rounds its edges to whole pixels and
+-- pixel-grid snapping is off, so a solid line neither fades to nothing nor doubles.
+function T.Hairline(tex, column)
+    if tex.SetRoundLayoutToNearestPixel then tex:SetRoundLayoutToNearestPixel(true) end
+    if tex.SetSnapToPixelGrid then tex:SetSnapToPixelGrid(false) end
+    if tex.SetTexelSnappingBias then tex:SetTexelSnappingBias(0) end
+    Track(tex, column and "column" or "row")
+    return tex
+end
+
+-- A text shadow exactly one pixel down-right, kept there through scale changes.
+function T.TextShadow(fs, alpha)
+    fs:SetShadowColor(0, 0, 0, alpha or 0.5)
+    Track(fs, "shadow")
+    return fs
+end
+
+-- Sizes the tracked parts of one window again (every window when nil).
+function T.Repixel(window)
+    for top, set in pairs(tracked) do
+        if not window or top == window then
+            for region, kind in pairs(set) do Fit(region, kind) end
+        end
+    end
+end
+
+-- A window that is thrown away (rebuilt for a new pixel size) stops being repixelled.
+function T.Forget(window) tracked[window] = nil end
+
+-- Puts a window on whole pixels: rounds its size, then moves its one anchor by however far its left and top edges are
+-- off the pixel grid. The anchor's type stays as it was.
+function T.SnapToPixels(frame)
+    if frame:GetNumPoints() ~= 1 then return end
+    local px = T.Px(frame)
+    local function Grid(v) return math.floor(v / px + 0.5) * px end
+    local w, h = frame:GetSize()
+    if w and h and w > 0 and h > 0 then
+        local gw, gh = Grid(w), Grid(h)
+        if math.abs(gw - w) + math.abs(gh - h) > 1e-4 then frame:SetSize(gw, gh) end
+    end
+    local left, top = frame:GetLeft(), frame:GetTop()
+    if not left or not top then return end
+    local dx, dy = Grid(left) - left, Grid(top) - top
+    if math.abs(dx) + math.abs(dy) < 1e-4 then return end
+    local point, rel, relPoint, x, y = frame:GetPoint(1)
+    frame:SetPoint(point, rel, relPoint, (x or 0) + dx, (y or 0) + dy)
+end
+
+-- T.OnRescale(fn): fn runs once after the game's UI scale or the resolution changes, on the next frame (UIParent has
+-- its new size by then), before every window is repixelled.
+local rescaleHooks = {}
+function T.OnRescale(fn) rescaleHooks[#rescaleHooks + 1] = fn end
+do
+    local watch = CreateFrame("Frame")
+    watch:RegisterEvent("UI_SCALE_CHANGED")
+    watch:RegisterEvent("DISPLAY_SIZE_CHANGED")
+    local queued
+    watch:SetScript("OnEvent", function()
+        if queued then return end
+        queued = true
+        C_Timer.After(0, function()
+            queued = false
+            for _, fn in ipairs(rescaleHooks) do fn() end
+            T.Repixel()
+        end)
+    end)
+end
+
+--------------------------------------------------------------------------------
+-- Drop shadow, baked by _dev/shadow.py: eight slices around the window and no middle, and the bake leaves the window's
+-- own footprint empty, so nothing is ever drawn under it. Numbers match the bake: a 128px image with the window's edge
+-- 32px in, 60px corner slices, half a UI unit per image pixel.
+--------------------------------------------------------------------------------
+local SHADOW_OUT, SHADOW_CORNER, SHADOW_CUT = 16, 30, 60 / 128
+
+local Shadow = {}
+Shadow.__index = Shadow
+function Shadow:SetShown(on) for _, t in ipairs(self) do t:SetShown(on) end end
+
+function T.Shadow(frame)
+    local file = MEDIA .. "Textures\\Shadow128"
+    local lo, hi = SHADOW_CUT, 1 - SHADOW_CUT
+    local o, c = SHADOW_OUT, SHADOW_CORNER
+    local s = setmetatable({}, Shadow)
+    local function Slice(l, r, t, b)
+        local tex = frame:CreateTexture(nil, "BACKGROUND", nil, -8)
+        tex:SetTexture(file, nil, nil, "LINEAR")
+        tex:SetTexCoord(l, r, t, b)
+        s[#s + 1] = tex
+        return tex
+    end
+    local function Corner(point, l, r, t, b, x, y)
+        local tex = Slice(l, r, t, b)
+        tex:SetSize(c, c)
+        tex:SetPoint(point, frame, point, x, y)
+        return tex
+    end
+    local tl = Corner("TOPLEFT", 0, lo, 0, lo, -o, o)
+    local tr = Corner("TOPRIGHT", hi, 1, 0, lo, o, o)
+    local bl = Corner("BOTTOMLEFT", 0, lo, hi, 1, -o, -o)
+    local br = Corner("BOTTOMRIGHT", hi, 1, hi, 1, o, -o)
+    local function Edge(l, r, t, b, a, aPoint, z, zPoint)
+        local tex = Slice(l, r, t, b)
+        tex:SetPoint("TOPLEFT", a, aPoint)
+        tex:SetPoint("BOTTOMRIGHT", z, zPoint)
+    end
+    Edge(lo, hi, 0, lo, tl, "TOPRIGHT", tr, "BOTTOMLEFT")    -- top
+    Edge(lo, hi, hi, 1, bl, "TOPRIGHT", br, "BOTTOMLEFT")    -- bottom
+    Edge(0, lo, lo, hi, tl, "BOTTOMLEFT", bl, "TOPRIGHT")    -- left
+    Edge(hi, 1, lo, hi, tr, "BOTTOMLEFT", br, "TOPRIGHT")    -- right
+    return s
 end
 
 function T.Icon(parent, name, size, color, layer)
@@ -83,22 +241,22 @@ end
 function T.Line(frame, edge, c, layer)
     local tex = frame:CreateTexture(nil, layer or "BORDER")
     tex:SetColorTexture(T.RGBA(c or T.C.line))
-    local px = T.Px(frame)
     if edge == "TOP" or edge == "BOTTOM" then
         tex:SetPoint(edge .. "LEFT")
         tex:SetPoint(edge .. "RIGHT")
-        tex:SetHeight(px)
+        T.Hairline(tex)
     else
         tex:SetPoint("TOP" .. edge)
         tex:SetPoint("BOTTOM" .. edge)
-        tex:SetWidth(px)
+        T.Hairline(tex, true)
     end
     return tex
 end
 
 --------------------------------------------------------------------------------
 -- Rounded rectangles: four corners cut from the disc plus three bands, never overlapping (translucent colours stay
--- even). T.Box adds a 1-pixel border: the border shape, then an opaque fill one pixel inside it.
+-- even). T.Box adds a 1-pixel border: the border shape, then an opaque fill one pixel inside it. That pixel is baked
+-- in when the box is made, so a window must have its final scale before it builds boxes.
 --------------------------------------------------------------------------------
 local Shape = {}
 Shape.__index = Shape
