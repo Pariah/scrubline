@@ -187,13 +187,13 @@ function W.Brand(frame, width, h, logoX, wordSize, version)
     for _, x in ipairs({ 12, 14 }) do
         local t = frame:CreateTexture(nil, "BORDER")
         t:SetColorTexture(T.RGBA(C.accent, 0.30))
-        t:SetWidth(T.Px(frame))
+        T.Hairline(t, true)
         t:SetPoint("TOPLEFT", x, 0)
         t:SetPoint("BOTTOMLEFT", x, 0)
     end
     for _, y in ipairs({ 20, 41, 62, 83 }) do
         local t = frame:CreateTexture(nil, "BORDER")
-        t:SetHeight(T.Px(frame))
+        T.Hairline(t)
         t:SetColorTexture(1, 1, 1, 1)
         t:SetGradient("HORIZONTAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 0.035))
         t:SetPoint("TOPLEFT", frame, "TOPLEFT", width * 0.3, -y)

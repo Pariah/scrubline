@@ -1,5 +1,6 @@
 -- Scrubline: namespace, saved settings, events, slash commands, the AddOns settings entry.
---   ScrublineDB (account-wide) = { filters = { [key] = bool }, honor = "asis" | "shorten" | "hide" }
+--   ScrublineDB (account-wide) = { filters = { [key] = bool }, honor = "asis" | "shorten" | "hide",
+--                                  shadow = false (only when the options window's shadow is off) }
 local ADDON, S = ...
 S.name = ADDON
 S.version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version") or nil
@@ -57,6 +58,14 @@ function S.SetHonor(mode)
     S.Notify("settings")
 end
 
+-- The options window's drop shadow, on unless turned off. Not a filter: Reset page leaves it alone.
+function S.ShadowOn() return S.db.shadow ~= false end
+
+function S.SetShadow(on)
+    if on then S.db.shadow = nil else S.db.shadow = false end
+    S.Notify("settings")
+end
+
 function S.ResetSettings()
     wipe(S.db.filters)
     S.db.honor = S.defaults.honor
@@ -70,6 +79,7 @@ S.On("ADDON_LOADED", function(_, name)
     local valid = false
     for _, m in ipairs(S.HONOR_MODES) do if db.honor == m then valid = true end end
     if not valid then db.honor = S.defaults.honor end
+    if db.shadow ~= false then db.shadow = nil end
     ScrublineDB = db
     S.db = db
 end)

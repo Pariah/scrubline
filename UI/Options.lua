@@ -11,6 +11,7 @@ local PAD_L, PAD_R = 32, 34
 local ROW_H, LABEL_W, CTRL_PAD, ROW_TOP, ROW_BOTTOM = 64, 260, 18, 14, 12
 
 local O -- the window
+local px = 1 -- one screen pixel in the window's units, fixed when the window is built (S.OpenOptions rebuilds it)
 
 local PAGES = {
     { key = "filters", name = "Filters", icon = "Filters" },
@@ -49,7 +50,7 @@ local function Heading(parent, y, n, text)
     fs:SetText(text:upper())
     local rule = parent:CreateTexture(nil, "ARTWORK")
     rule:SetColorTexture(T.RGBA(C.line))
-    rule:SetHeight(T.Px(parent))
+    T.Hairline(rule)
     rule:SetPoint("LEFT", fs, "RIGHT", 10, 0)
     rule:SetPoint("RIGHT", parent, "RIGHT", -PAD_R, 0)
     return y - 26, num
@@ -81,8 +82,7 @@ local function Sample(row)
         k:SetText(tag)
         local fs = box:CreateFontString(nil, "OVERLAY")
         fs:SetFont(T.CHAT_FONT, 13, "")
-        fs:SetShadowOffset(1, -1)
-        fs:SetShadowColor(0, 0, 0, 1)
+        T.TextShadow(fs, 1) -- the chat window's own full black shadow, one pixel down-right
         fs:SetWordWrap(false)
         fs:SetJustifyH("LEFT")
         fs:SetPoint("LEFT", k, "LEFT", 34, 0)
@@ -113,11 +113,12 @@ local function Row(card, i, def, width)
     local row = CreateFrame("Button", nil, card)
     row:SetSize(width, ROW_H)
     if i > 1 then
+        -- between the card's one-pixel side borders
         local t = row:CreateTexture(nil, "ARTWORK")
         t:SetColorTexture(T.RGBA(C.rowLine))
-        t:SetHeight(T.Px(row))
-        t:SetPoint("TOPLEFT", 1, 0)
-        t:SetPoint("TOPRIGHT", -1, 0)
+        T.Hairline(t)
+        t:SetPoint("TOPLEFT", px, 0)
+        t:SetPoint("TOPRIGHT", -px, 0)
     end
     row.def = def
     row.label = T.Text(row, "semibold", 13, C.label)
@@ -188,8 +189,8 @@ function Filters.Build(page)
     scroll:SetPoint("TOPLEFT")
     scroll:SetPoint("BOTTOMRIGHT")
     local body = scroll.content
-    local width = WIN_W - SIDE_W - 2 - PAD_L - PAD_R
-    body:SetWidth(WIN_W - SIDE_W - 2)
+    local width = WIN_W - SIDE_W - 2 * px - PAD_L - PAD_R
+    body:SetWidth(WIN_W - SIDE_W - 2 * px)
     page.rows, page.sections = {}, {}
     for n, sec in ipairs(SECTIONS) do
         local defs = {}
@@ -253,8 +254,15 @@ end
 --------------------------------------------------------------------------------
 local About = {}
 
+-- Scrolls: with the Window card it no longer fits the page at every size.
 function About.Build(page)
-    local width = WIN_W - SIDE_W - 2 - PAD_L - PAD_R
+    local scroll = W.Scroll(page)
+    scroll:SetPoint("TOPLEFT")
+    scroll:SetPoint("BOTTOMRIGHT")
+    page.scroll = scroll
+    page = scroll.content
+    page:SetWidth(WIN_W - SIDE_W - 2 * px)
+    local width = WIN_W - SIDE_W - 2 * px - PAD_L - PAD_R
     local L = T.Code(C.label)
     local y = Heading(page, -22, 1, "What it does")
     local fs = T.Text(page, "medium", 13, C.quiet)
@@ -279,25 +287,47 @@ function About.Build(page)
             if i > 1 then
                 local t = card:CreateTexture(nil, "ARTWORK")
                 t:SetColorTexture(T.RGBA(C.rowLine))
-                t:SetHeight(T.Px(card))
-                t:SetPoint("TOPLEFT", 1, -(i - 1) * 44)
-                t:SetPoint("TOPRIGHT", -1, -(i - 1) * 44)
+                T.Hairline(t)
+                t:SetPoint("TOPLEFT", px, -(i - 1) * 44)
+                t:SetPoint("TOPRIGHT", -px, -(i - 1) * 44)
             end
         end
         y = y - #entries * 44 - 26
     end
 
-    y = Heading(page, y, 2, "Commands")
+    -- Window: the drop shadow switch, in the same 44-unit row as the tables below.
+    y = Heading(page, y, 2, "Window")
+    local card = Card(page, y, width, 44)
+    local row = CreateFrame("Button", nil, card)
+    row:SetAllPoints()
+    local k = T.Text(row, "semibold", 13, C.label)
+    k:SetPoint("TOPLEFT", CTRL_PAD, -15)
+    k:SetText("Window shadow")
+    local v = T.Text(row, "medium", 13, C.quiet)
+    v:SetPoint("TOPLEFT", CTRL_PAD + 150, -15)
+    v:SetText("A soft shadow under this window.")
+    row.switch = W.Switch(row)
+    row.switch:SetPoint("RIGHT", -CTRL_PAD, 0)
+    row:SetScript("OnClick", function() S.SetShadow(not S.ShadowOn()) end)
+    row:SetScript("OnEnter", function() k:SetTextColor(T.RGBA(C.text)) end)
+    row:SetScript("OnLeave", function() k:SetTextColor(T.RGBA(C.label)) end)
+    scroll.shadowRow = row
+    y = y - 44 - 26
+
+    y = Heading(page, y, 3, "Commands")
     Table({ { "/scrub", "Opens this window." }, { "/scrubline", "Same thing." } }, true)
-    y = Heading(page, y, 3, "Good to know")
+    y = Heading(page, y, 4, "Good to know")
     Table({
         { "Boss fights", "While chat is locked down in an encounter, lines pass through untouched." },
         { "Questie", "Lines with Questie links are left exactly as they are." },
         { "Chat Cleaner", "Don't run both: they rewrite the same lines." },
         { "EllesmereUI Chat", "Channel tags and names are left to it; every other filter works." },
     })
+    scroll:SetContentHeight(-y)
 end
-function About.Refresh() end
+function About.Refresh(page)
+    page.scroll.shadowRow.switch:SetOn(S.ShadowOn())
+end
 
 local BUILDERS = { filters = Filters, about = About }
 local HEADS = {
@@ -308,8 +338,32 @@ local HEADS = {
 --------------------------------------------------------------------------------
 -- Window
 --------------------------------------------------------------------------------
-local function Build()
+-- A rule along the bottom (or top) of a sidebar pane that stops one pixel short of the sidebar's own right rule, so
+-- where the panes meet the vertical rule runs through unbroken and no pixel is drawn twice.
+local function SideRule(pane, edge)
+    local t = pane:CreateTexture(nil, "BORDER")
+    t:SetColorTexture(T.RGBA(C.line))
+    T.Hairline(t)
+    t:SetPoint(edge .. "LEFT")
+    t:SetPoint(edge .. "RIGHT", -px, 0)
+    return t
+end
+
+-- Shrink to fit small screens (never grow past 1).
+local function FitScale()
+    local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
+    if not (sw and sh and sw > 0 and sh > 0) then return 1 end
+    local fit = math.min(1, (sw - 40) / WIN_W, (sh - 40) / WIN_H)
+    return fit > 0 and fit or 1
+end
+
+-- The window is built for one pixel size: its scale is set first, so every border, inset and hairline is worked out
+-- in whole pixels of that scale. S.OpenOptions builds it again if the scale or the pixel size changes.
+local function Build(scale)
     O = CreateFrame("Frame", "ScrublineOptions", UIParent)
+    O:SetScale(scale)
+    px = T.Px(O)
+    O.builtPx = px
     O:SetSize(WIN_W, WIN_H)
     O:SetPoint("CENTER")
     O:SetFrameStrata("DIALOG")
@@ -319,17 +373,21 @@ local function Build()
     O:SetMovable(true)
     O:RegisterForDrag("LeftButton")
     O:SetScript("OnDragStart", O.StartMoving)
-    O:SetScript("OnDragStop", O.StopMovingOrSizing)
-    tinsert(UISpecialFrames, "ScrublineOptions")
+    O:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        T.SnapToPixels(self)
+    end)
+    local listed
+    for _, name in ipairs(UISpecialFrames) do listed = listed or name == "ScrublineOptions" end
+    if not listed then tinsert(UISpecialFrames, "ScrublineOptions") end
+    O.shadow = T.Shadow(O)
     T.Box(O, 10, C.window, C.border)
-    -- Shrink to fit small screens.
-    local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
-    if sw > 0 and sh > 0 then O:SetScale(math.min(1, (sw - 40) / WIN_W, (sh - 40) / WIN_H)) end
 
+    -- Panes sit inside the window's one-pixel border: px in, not one UI unit.
     -- Sidebar
     local side = CreateFrame("Frame", nil, O)
-    side:SetPoint("TOPLEFT", 1, -1)
-    side:SetPoint("BOTTOMLEFT", 1, 1)
+    side:SetPoint("TOPLEFT", px, -px)
+    side:SetPoint("BOTTOMLEFT", px, px)
     side:SetWidth(SIDE_W)
     T.Fill(side, C.sidebar)
     T.Line(side, "RIGHT", C.line)
@@ -338,7 +396,8 @@ local function Build()
     brand:SetPoint("TOPRIGHT")
     brand:SetHeight(HEAD_H)
     brand:SetClipsChildren(true)
-    T.Line(brand, "BOTTOM", C.line)
+    -- in brand's last pixel row; the header (same top, same HEAD_H) draws its rule in that same row
+    SideRule(brand, "BOTTOM")
     W.Brand(brand, SIDE_W, HEAD_H, 26, 18, S.version and ("v" .. S.version) or nil)
     local group = T.Text(side, "caps", 9.5, C.dim)
     group:SetPoint("TOPLEFT", 24, -(HEAD_H + 22))
@@ -371,7 +430,7 @@ local function Build()
     sfoot:SetPoint("BOTTOMLEFT")
     sfoot:SetPoint("BOTTOMRIGHT")
     sfoot:SetHeight(FOOT_H)
-    T.Line(sfoot, "TOP", C.line)
+    SideRule(sfoot, "TOP")
     local v = T.Text(sfoot, "mono", 11, C.dim)
     v:SetPoint("LEFT", 18, 0)
     v:SetText(S.version and ("v" .. S.version) or "")
@@ -382,7 +441,7 @@ local function Build()
     -- Header: ruled paper with a double aqua margin
     local head = CreateFrame("Frame", nil, O)
     head:SetPoint("TOPLEFT", side, "TOPRIGHT", 0, 0)
-    head:SetPoint("TOPRIGHT", -1, -1)
+    head:SetPoint("TOPRIGHT", -px, -px)
     head:SetHeight(HEAD_H)
     head:SetClipsChildren(true)
     T.Fill(head, C.header)
@@ -390,14 +449,14 @@ local function Build()
     for _, x in ipairs({ 14, 16 }) do
         local t = head:CreateTexture(nil, "BORDER")
         t:SetColorTexture(T.RGBA(C.accent, 0.30))
-        t:SetWidth(T.Px(head))
+        T.Hairline(t, true)
         t:SetPoint("TOPLEFT", x, 0)
         t:SetPoint("BOTTOMLEFT", x, 0)
     end
     for _, y in ipairs({ 21, 43, 65, 87 }) do
         local t = head:CreateTexture(nil, "BORDER")
         t:SetColorTexture(1, 1, 1, 0.035)
-        t:SetHeight(T.Px(head))
+        T.Hairline(t)
         t:SetPoint("TOPLEFT", 30, -y)
         t:SetPoint("TOPRIGHT", 0, -y)
     end
@@ -419,7 +478,7 @@ local function Build()
     -- Footer
     local foot = CreateFrame("Frame", nil, O)
     foot:SetPoint("BOTTOMLEFT", side, "BOTTOMRIGHT", 0, 0)
-    foot:SetPoint("BOTTOMRIGHT", -1, 1)
+    foot:SetPoint("BOTTOMRIGHT", -px, px)
     foot:SetHeight(FOOT_H)
     T.Fill(foot, C.header)
     T.Line(foot, "TOP", C.line)
@@ -438,7 +497,7 @@ local function Build()
         f:SetPoint("BOTTOMRIGHT", foot, "TOPRIGHT")
         f:SetClipsChildren(true)
         f:Hide()
-        f:SetSize(WIN_W - SIDE_W - 2, WIN_H - HEAD_H - FOOT_H - 2)
+        f:SetSize(WIN_W - SIDE_W - 2 * px, WIN_H - HEAD_H - FOOT_H - 2 * px)
         BUILDERS[pg.key].Build(f)
         O.pages[pg.key] = f
     end
@@ -463,6 +522,7 @@ local function Build()
         self.subtitle:SetText(h[2])
         self.hint:SetText(key == "filters" and "Changes apply at once." or "Scrubline · MIT")
         self.resetPage:SetShown(key == "filters")
+        self.shadow:SetShown(S.ShadowOn())
         BUILDERS[key].Refresh(self.pages[key])
     end
 
@@ -471,16 +531,34 @@ local function Build()
         self:Rebuild()
     end
 
-    O:SetScript("OnShow", function(self) self:Rebuild() end)
-    S.Listen("settings", function() if O:IsShown() then O:Rebuild() end end)
+    O:SetScript("OnShow", function(self)
+        T.Repixel(self)
+        self:Rebuild()
+    end)
     O:Hide()
     S.optionsWindow = O
 end
 
+S.Listen("settings", function() if O and O:IsShown() then O:Rebuild() end end)
+
 function S.OpenOptions(page)
-    if not O then Build() end
+    local scale = FitScale()
+    -- Built for another pixel size (UI scale or resolution changed since): throw it away and build it again.
+    if O and (math.abs(O:GetScale() - scale) > 1e-4 or math.abs(T.Px(O) - O.builtPx) > 1e-6) then
+        page = page or O.page
+        O:Hide()
+        T.Forget(O)
+        O = nil
+    end
+    if not O then Build(scale) end
     O.page = page and BUILDERS[page] and page or O.page or "filters"
     O:Show()
     O:Raise()
+    T.SnapToPixels(O)
     O:Rebuild()
 end
+
+-- A new UI scale or resolution: an open window is rebuilt for it (a closed one is when it next opens).
+T.OnRescale(function()
+    if O and O:IsShown() then S.OpenOptions(O.page) end
+end)
