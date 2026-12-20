@@ -61,61 +61,122 @@ end
 -- right before the winner line: held per item, then folded into the winner line. Registered before Loot, so the
 -- winner's "receives loot" line that follows can be dropped here.
 --------------------------------------------------------------------------------
+-- LOOT_ROLL_STARTED ("[Loot]: Item") is the notice that a roll began: hidden with the picks.
 local CHOICES = {
-    "LOOT_ROLL_NEED_SELF", "LOOT_ROLL_GREED_SELF", "LOOT_ROLL_DISENCHANT_SELF", "LOOT_ROLL_PASSED_SELF_AUTO",
-    "LOOT_ROLL_PASSED_SELF", "LOOT_ROLL_NEED", "LOOT_ROLL_GREED", "LOOT_ROLL_DISENCHANT", "LOOT_ROLL_PASSED_AUTO",
-    "LOOT_ROLL_PASSED_AUTO_FEMALE", "LOOT_ROLL_PASSED",
+    "LOOT_ROLL_NEED_SELF", "LOOT_ROLL_NEED_SELF_OFF_SPEC", "LOOT_ROLL_GREED_SELF", "LOOT_ROLL_DISENCHANT_SELF",
+    "LOOT_ROLL_PASSED_SELF_AUTO", "LOOT_ROLL_PASSED_SELF", "LOOT_ROLL_NEED", "LOOT_ROLL_GREED", "LOOT_ROLL_DISENCHANT",
+    "LOOT_ROLL_PASSED_AUTO", "LOOT_ROLL_PASSED_AUTO_FEMALE", "LOOT_ROLL_PASSED", "LOOT_ROLL_STARTED",
 }
 -- The role-bonus form first: the plain Need pattern would take " + Role Bonus" as part of the name.
 local RESULTS = {
     { "LOOT_ROLL_ROLLED_NEED_ROLE_BONUS", "need" }, { "LOOT_ROLL_ROLLED_NEED", "need" },
-    { "LOOT_ROLL_ROLLED_GREED", "greed" }, { "LOOT_ROLL_ROLLED_DE", "de" },
+    { "LOOT_ROLL_ROLLED_GREED", "greed" }, { "LOOT_ROLL_ROLLED_DE", "de" }, { "LOOT_ROLL_ROLLED_TRANSMOG", "transmog" },
 }
-local ROLL_LABEL = { need = { "NEED", "Need" }, greed = { "GREED", "Greed" }, de = { "ROLL_DISENCHANT", "Disenchant" } }
-local SELF_KEY = "\001you"
+-- Winner lines that carry the winning roll themselves. Own forms first: "%s (" would take "You" for a name.
+local WON_WITH_ROLL = {
+    { "LOOT_ROLL_YOU_WON_NO_SPAM_NEED", "need", true }, { "LOOT_ROLL_YOU_WON_NO_SPAM_NEED_OFF_SPEC", "offspec", true },
+    { "LOOT_ROLL_YOU_WON_NO_SPAM_GREED", "greed", true }, { "LOOT_ROLL_YOU_WON_NO_SPAM_DE", "de", true },
+    { "LOOT_ROLL_YOU_WON_NO_SPAM_TRANSMOG", "transmog", true },
+    { "LOOT_ROLL_WON_NO_SPAM_NEED", "need" }, { "LOOT_ROLL_WON_NO_SPAM_NEED_OFF_SPEC", "offspec" },
+    { "LOOT_ROLL_WON_NO_SPAM_GREED", "greed" }, { "LOOT_ROLL_WON_NO_SPAM_DE", "de" },
+    { "LOOT_ROLL_WON_NO_SPAM_TRANSMOGRIFICATION", "transmog" },
+}
+local ROLL_LABEL = {
+    need = { "NEED", "Need" }, greed = { "GREED", "Greed" }, de = { "ROLL_DISENCHANT", "Disenchant" },
+    offspec = { nil, "Off-Spec" }, transmog = { nil, "Transmog" },
+}
 local FLUSH_AFTER, RECENT_FOR = 2, 10
 
-local rollsHeld = {} -- [item link] = { gen = n, { who, shown, kind, n }, ... }
-local rollsWon = {}  -- [item link] = { who = plain name or SELF_KEY, at = GetTime() }
+local rollsHeld = {} -- [item key] = { gen = n, { who, label, n, self }, ... }
+local rollsWon = {}  -- [item key] = { who = name, self = true or nil, at = GetTime() }
 local rollGen = 0
 
--- Forever's roll strings open with a loot history link that carries a number: "|HlootHistory:%d|h[Loot]|h: ".
+local function Label(kind)
+    local l = ROLL_LABEL[kind]
+    return l[1] and G(l[1], l[2]) or l[2]
+end
+
+-- Two lines about one roll can carry the item link in slightly different forms: held by item ID.
+local function ItemKey(link)
+    return link:match("|Hitem:(%d+)") or S.Plain(link)
+end
+
+-- Forever names carry surnames, and its lines don't all spell them the same way ("Keepm Krawln", "Keepm",
+-- "Keepm-Realm"). The same character: realm dropped, case and spaces ignored, or a first name alone that matches.
+local function NameKey(name)
+    name = S.Plain(name or "")
+    name = name:match("^([^%-]*)") or name
+    return (name:gsub("^%s+", ""):gsub("%s+$", ""):lower())
+end
+local function SameName(a, b)
+    a, b = NameKey(a), NameKey(b)
+    if a == "" or b == "" then return false end
+    if a:gsub("%s", "") == b:gsub("%s", "") then return true end
+    if a:find("%s") and b:find("%s") then return false end
+    return a:match("^(%S+)") == b:match("^(%S+)")
+end
+local function Me() return UnitName("player") or "" end
+
+-- Forever's roll strings mostly open with a loot history link that carries a number: "|HlootHistory:%d|h[Loot]|h: ".
 -- Left in, that number becomes the first capture and every capture after it slides one place. Matched without it.
+-- A format with the head only matches lines with one: LOOT_ROLL_STARTED is "[Loot]: %s", bare "%s" would match all.
+local HEAD_FMT, HEAD_MSG = "^|HlootHistory:%%d|h.-|h:%s*", "^|HlootHistory:%d+|h.-|h:%s*"
 local function RollMatch(key, msg)
     local fmt = G(key)
     if not fmt then return nil end
-    fmt = fmt:gsub("^|HlootHistory:%%d|h.-|h:%s*", "")
-    msg = msg:gsub("^|HlootHistory:%d+|h.-|h:%s*", "")
-    return msg:match(S.Pattern(fmt))
+    local f, hasHead = fmt:gsub(HEAD_FMT, "")
+    local m, gotHead = msg:gsub(HEAD_MSG, "")
+    if hasHead > 0 and gotHead == 0 then return nil end
+    return m:match(S.Pattern(f))
 end
 
 local function RollText(r)
     if not r then return "" end
-    local l = ROLL_LABEL[r.kind]
-    return " " .. Paint("off", "(" .. G(l[1], l[2]) .. " " .. r.n .. ")")
+    return " " .. Paint("off", "(" .. r.label .. " " .. r.n .. ")")
 end
 
-local function TakeRoll(item, who)
-    local held = rollsHeld[item]
-    rollsHeld[item] = nil
+local function TakeRoll(item, who, self)
+    local key = ItemKey(item)
+    local held = rollsHeld[key]
+    rollsHeld[key] = nil
     if not held then return nil end
     for _, r in ipairs(held) do
-        if r.who == who then return r end
+        if (self and r.self) or SameName(r.who, who) then return r end
     end
 end
 
 -- No winner line came: say what the rolls were, in one line.
-local function FlushRolls(item, gen)
-    local held = rollsHeld[item]
+local function FlushRolls(key, item, gen)
+    local held = rollsHeld[key]
     if not held or held.gen ~= gen then return end
-    rollsHeld[item] = nil
+    rollsHeld[key] = nil
     if not S.IsOn("rolls") then return end
     local parts = {}
     for _, r in ipairs(held) do
-        local l = ROLL_LABEL[r.kind]
-        parts[#parts + 1] = S.Bare(r.shown) .. " " .. G(l[1], l[2]) .. " " .. r.n
+        parts[#parts + 1] = S.Bare(r.who) .. " " .. r.label .. " " .. r.n
     end
     S.Print("LOOT", Paint("off", "!") .. S.Subject(item) .. Paint("dim", ":") .. " " .. table.concat(parts, ", "))
+end
+
+local function Hold(item, who, label, n, self)
+    local key = ItemKey(item)
+    local held = rollsHeld[key] or {}
+    for _, r in ipairs(held) do
+        if r.n == n and ((self and r.self) or SameName(r.who, who)) then return S.HIDE end -- told twice
+    end
+    rollGen = rollGen + 1
+    held.gen = rollGen
+    held[#held + 1] = { who = who, label = label, n = n, self = self }
+    rollsHeld[key] = held
+    local gen = rollGen
+    C_Timer.After(FLUSH_AFTER, function() FlushRolls(key, item, gen) end)
+    return S.HIDE
+end
+
+local function Won(item, who, self, r)
+    rollsWon[ItemKey(item)] = { who = who, self = self, at = GetTime() }
+    if self then return Paint("dim", "+") .. " " .. S.Subject(item) .. RollText(r) end
+    return S.Note(S.Bare(who), S.Subject(item) .. RollText(r))
 end
 
 -- The loot line right after a win names the same thing again.
@@ -125,11 +186,12 @@ local function AfterWin(msg)
             local caps = { Match(key, msg) }
             if caps[1] then
                 local item, _, name = Parse(unpack(caps))
-                local won = item and rollsWon[item]
+                local won = item and rollsWon[ItemKey(item)]
                 if not won then return end
-                local who = list == SELF and SELF_KEY or S.Plain(name or "")
-                if won.who == who and GetTime() - won.at <= RECENT_FOR then
-                    rollsWon[item] = nil
+                local same
+                if list == SELF then same = won.self else same = not won.self and SameName(won.who, name) end
+                if same and GetTime() - won.at <= RECENT_FOR then
+                    rollsWon[ItemKey(item)] = nil
                     return S.HIDE
                 end
                 return
@@ -141,21 +203,25 @@ end
 local function Rolls(msg)
     local item = RollMatch("LOOT_ROLL_ALL_PASSED", msg)
     if item then
-        rollsHeld[item] = nil
+        rollsHeld[ItemKey(item)] = nil
         return Paint("dim", "-") .. " " .. S.Subject(item) .. " " .. Paint("off", "(" .. G("PASS", "Pass") .. ")")
     end
     item = RollMatch("LOOT_ROLL_YOU_WON", msg)
-    if item then
-        local r = TakeRoll(item, S.Plain(UnitName("player") or ""))
-        rollsWon[item] = { who = SELF_KEY, at = GetTime() }
-        return Paint("dim", "+") .. " " .. S.Subject(item) .. RollText(r)
-    end
+    if item then return Won(item, Me(), true, TakeRoll(item, Me(), true)) end
     local who
     who, item = RollMatch("LOOT_ROLL_WON", msg)
-    if who and item then
-        local plain = S.Plain(who)
-        rollsWon[item] = { who = plain, at = GetTime() }
-        return S.Note(S.Bare(who), S.Subject(item) .. RollText(TakeRoll(item, plain)))
+    if who and item then return Won(item, who, false, TakeRoll(item, who)) end
+    for _, w in ipairs(WON_WITH_ROLL) do
+        local caps = { RollMatch(w[1], msg) }
+        if caps[1] then
+            local n, rest = S.Split(unpack(caps))
+            local self = w[3]
+            who, item = self and Me() or rest[1], self and rest[1] or rest[2]
+            if n and who and item then
+                TakeRoll(item, who, self)
+                return Won(item, who, self, { label = Label(w[2]), n = n })
+            end
+        end
     end
     for _, res in ipairs(RESULTS) do
         local caps = { RollMatch(res[1], msg) }
@@ -163,16 +229,16 @@ local function Rolls(msg)
             local n, rest = S.Split(unpack(caps))
             local rolled, by = rest[1], rest[2]
             if n and rolled and by then
-                rollGen = rollGen + 1
-                local held = rollsHeld[rolled] or {}
-                held.gen = rollGen
-                held[#held + 1] = { who = S.Plain(by), shown = by, kind = res[2], n = n }
-                rollsHeld[rolled] = held
-                local gen = rollGen
-                C_Timer.After(FLUSH_AFTER, function() FlushRolls(rolled, gen) end)
-                return S.HIDE
+                local self = SameName(by, Me()) or nil
+                return Hold(rolled, by, Label(res[2]), n, self)
             end
         end
+    end
+    -- Your own losing roll: "You have rolled Greed - 55 for: Item".
+    local caps = { RollMatch("LOOT_ROLL_LOST_ROLL", msg) }
+    if caps[1] then
+        local n, rest = S.Split(unpack(caps))
+        if n and rest[1] and rest[2] then return Hold(rest[2], Me(), rest[1], n, true) end
     end
     for _, key in ipairs(CHOICES) do
         if RollMatch(key, msg) then return S.HIDE end
