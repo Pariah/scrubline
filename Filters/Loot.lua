@@ -135,14 +135,30 @@ local function RollText(r)
     return " " .. Paint("off", "(" .. r.label .. " " .. r.n .. ")")
 end
 
+local function RollList(list)
+    local parts = {}
+    for _, r in ipairs(list) do
+        parts[#parts + 1] = S.Bare(r.who) .. " " .. r.label .. " " .. r.n
+    end
+    return table.concat(parts, ", ")
+end
+
+-- The held rolls for an item: the winner's, and everyone else's from the highest roll down.
 local function TakeRoll(item, who, self)
     local key = ItemKey(item)
     local held = rollsHeld[key]
     rollsHeld[key] = nil
-    if not held then return nil end
-    for _, r in ipairs(held) do
-        if (self and r.self) or SameName(r.who, who) then return r end
+    if not held then return nil, {} end
+    local mine, others = nil, {}
+    for i, r in ipairs(held) do
+        r.order = i
+        if not mine and ((self and r.self) or SameName(r.who, who)) then mine = r else others[#others + 1] = r end
     end
+    table.sort(others, function(a, b)
+        if a.n ~= b.n then return a.n > b.n end
+        return a.order < b.order
+    end)
+    return mine, others
 end
 
 -- No winner line came: say what the rolls were, in one line.
@@ -151,11 +167,7 @@ local function FlushRolls(key, item, gen)
     if not held or held.gen ~= gen then return end
     rollsHeld[key] = nil
     if not S.IsOn("rolls") then return end
-    local parts = {}
-    for _, r in ipairs(held) do
-        parts[#parts + 1] = S.Bare(r.who) .. " " .. r.label .. " " .. r.n
-    end
-    S.Print("LOOT", Paint("off", "!") .. S.Subject(item) .. Paint("dim", ":") .. " " .. table.concat(parts, ", "))
+    S.Print("LOOT", Paint("off", "!") .. S.Subject(item) .. Paint("dim", ":") .. " " .. RollList(held))
 end
 
 local function Hold(item, who, label, n, self)
@@ -173,10 +185,18 @@ local function Hold(item, who, label, n, self)
     return S.HIDE
 end
 
-local function Won(item, who, self, r)
+-- The winner line, and under it (same message, so it stays with its winner when several rolls end at once) the
+-- other rolls, highest first.
+local function Won(item, who, self, r, others)
     rollsWon[ItemKey(item)] = { who = who, self = self, at = GetTime() }
-    if self then return Paint("dim", "+") .. " " .. S.Subject(item) .. RollText(r) end
-    return S.Note(S.Bare(who), S.Subject(item) .. RollText(r))
+    local line
+    if self then
+        line = Paint("dim", "+") .. " " .. S.Subject(item) .. RollText(r)
+    else
+        line = S.Note(S.Bare(who), S.Subject(item) .. RollText(r))
+    end
+    if others and #others > 0 then line = line .. "\n    " .. RollList(others) end
+    return line
 end
 
 -- The loot line right after a win names the same thing again.
@@ -218,8 +238,8 @@ local function Rolls(msg)
             local self = w[3]
             who, item = self and Me() or rest[1], self and rest[1] or rest[2]
             if n and who and item then
-                TakeRoll(item, who, self)
-                return Won(item, who, self, { label = Label(w[2]), n = n })
+                local _, others = TakeRoll(item, who, self)
+                return Won(item, who, self, { label = Label(w[2]), n = n }, others)
             end
         end
     end
@@ -248,7 +268,7 @@ end
 
 S.AddFilter({
     key = "rolls", section = "loot", title = "Loot rolls",
-    desc = "Need and greed picks hidden; each roll ends in one line: winner, item, roll.",
+    desc = "Need and greed picks hidden; each roll ends in the winner's line, the other rolls under it.",
     before = C("00aa00", "Need Roll - 87 for |cffa335ee[Gutripper]|r by Vex"),
     after = Paint("off", "!") .. "Vex" .. Paint("dim", ":") .. " |cffa335eeGutripper|r " .. Paint("off", "(Need 87)"),
     events = { CHAT_MSG_LOOT = Rolls },
