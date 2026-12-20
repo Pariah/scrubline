@@ -79,6 +79,16 @@ local rollsHeld = {} -- [item link] = { gen = n, { who, shown, kind, n }, ... }
 local rollsWon = {}  -- [item link] = { who = plain name or SELF_KEY, at = GetTime() }
 local rollGen = 0
 
+-- Forever's roll strings open with a loot history link that carries a number: "|HlootHistory:%d|h[Loot]|h: ".
+-- Left in, that number becomes the first capture and every capture after it slides one place. Matched without it.
+local function RollMatch(key, msg)
+    local fmt = G(key)
+    if not fmt then return nil end
+    fmt = fmt:gsub("^|HlootHistory:%%d|h.-|h:%s*", "")
+    msg = msg:gsub("^|HlootHistory:%d+|h.-|h:%s*", "")
+    return msg:match(S.Pattern(fmt))
+end
+
 local function RollText(r)
     if not r then return "" end
     local l = ROLL_LABEL[r.kind]
@@ -129,26 +139,26 @@ local function AfterWin(msg)
 end
 
 local function Rolls(msg)
-    local item = Match("LOOT_ROLL_ALL_PASSED", msg)
+    local item = RollMatch("LOOT_ROLL_ALL_PASSED", msg)
     if item then
         rollsHeld[item] = nil
         return Paint("dim", "-") .. " " .. S.Subject(item) .. " " .. Paint("off", "(" .. G("PASS", "Pass") .. ")")
     end
-    item = Match("LOOT_ROLL_YOU_WON", msg)
+    item = RollMatch("LOOT_ROLL_YOU_WON", msg)
     if item then
         local r = TakeRoll(item, S.Plain(UnitName("player") or ""))
         rollsWon[item] = { who = SELF_KEY, at = GetTime() }
         return Paint("dim", "+") .. " " .. S.Subject(item) .. RollText(r)
     end
     local who
-    who, item = Match("LOOT_ROLL_WON", msg)
+    who, item = RollMatch("LOOT_ROLL_WON", msg)
     if who and item then
         local plain = S.Plain(who)
         rollsWon[item] = { who = plain, at = GetTime() }
         return S.Note(S.Bare(who), S.Subject(item) .. RollText(TakeRoll(item, plain)))
     end
     for _, res in ipairs(RESULTS) do
-        local caps = { Match(res[1], msg) }
+        local caps = { RollMatch(res[1], msg) }
         if caps[1] then
             local n, rest = S.Split(unpack(caps))
             local rolled, by = rest[1], rest[2]
@@ -165,7 +175,7 @@ local function Rolls(msg)
         end
     end
     for _, key in ipairs(CHOICES) do
-        if Match(key, msg) then return S.HIDE end
+        if RollMatch(key, msg) then return S.HIDE end
     end
     return AfterWin(msg)
 end
