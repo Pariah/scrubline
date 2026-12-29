@@ -28,7 +28,7 @@ Inspired by Chat Cleaner by Lars Norberg. Scrubline is an independent rewrite; d
 
 ## Install
 
-Needs **Xlibris** (the look and window it shares with its sibling addons). Copy the `Xlibris` and `Scrubline` folders into
+Needs [**Xlibris**](https://github.com/Pariah/xlibris) (the look and window it shares with its sibling addons). Copy the `Xlibris` and `Scrubline` folders into
 `World of Warcraft/_forever_/Interface/AddOns/`, then restart the game.
 
 ## License
