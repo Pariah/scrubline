@@ -1,17 +1,17 @@
 -- The options window (approved mockup, _dev/mockup.html): sidebar with brand and nav, ruled header, page body,
 -- footer. Pages: Filters (one row per filter: name, what it does, a before / after sample in chat colours, its switch;
 -- Honor has As is / Shorten / Hide) and About. Everything applies as you click. S.OpenOptions(page); /scrub too.
-local _, S = ...
+local ADDON, S = ...
 local T, W = S.Theme, S.W
 local C = T.C
 
-local WIN_W, WIN_H, SIDE_W, HEAD_H, FOOT_H = 1120, 640, 210, 96, 52
+local WIN_W, WIN_H, SIDE_W = 1120, 640, Xlibris.SIDE_W
 local PAD_L, PAD_R = 32, 34
 -- ROW_H is the least a filter row gets: rows grow to fit their description (Filters.Layout).
 local ROW_H, LABEL_W, CTRL_PAD, ROW_TOP, ROW_BOTTOM = 64, 260, 18, 14, 12
 
 local O -- the window
-local px = 1 -- one screen pixel in the window's units, fixed when the window is built (S.OpenOptions rebuilds it)
+local px = 1 -- one screen pixel in the window's units, set when the window is built
 
 local PAGES = {
     { key = "filters", name = "Filters", icon = "Filters" },
@@ -23,21 +23,6 @@ local SECTIONS = {
     { key = "chat", title = "Chat" },
     { key = "quiet", title = "Quiet" },
 }
-
--- A button that asks twice: the first click arms it ("Sure?"), the second within 4 seconds acts.
-local function Confirm(button, label, armed, fn)
-    button:SetScript("OnClick", function(self)
-        if self.armed then
-            self.armed = nil
-            self:SetText(label)
-            fn()
-        else
-            self.armed = true
-            self:SetText(armed)
-            C_Timer.After(4, function() if self.armed then self.armed = nil; self:SetText(label) end end)
-        end
-    end)
-end
 
 -- Numbered section heading: "01  LOOT & MONEY ----------". Returns the next y and the number (which anchors the rest,
 -- so moving it moves the heading).
@@ -56,12 +41,11 @@ local function Heading(parent, y, n, text)
     return y - 26, num
 end
 
--- A card: rounded box that rows stack into.
+-- A card at y that rows stack into.
 local function Card(parent, y, width, height)
-    local card = CreateFrame("Frame", nil, parent)
+    local card = W.Card(parent)
     card:SetPoint("TOPLEFT", parent, "TOPLEFT", PAD_L, y)
     card:SetSize(width, height)
-    T.Box(card, 8, C.card, C.cardBorder)
     return card
 end
 
@@ -338,184 +322,17 @@ local HEADS = {
 --------------------------------------------------------------------------------
 -- Window
 --------------------------------------------------------------------------------
--- A rule along the bottom (or top) of a sidebar pane that stops one pixel short of the sidebar's own right rule, so
--- where the panes meet the vertical rule runs through unbroken and no pixel is drawn twice.
-local function SideRule(pane, edge)
-    local t = pane:CreateTexture(nil, "BORDER")
-    t:SetColorTexture(T.RGBA(C.line))
-    T.Hairline(t)
-    t:SetPoint(edge .. "LEFT")
-    t:SetPoint(edge .. "RIGHT", -px, 0)
-    return t
-end
-
--- Shrink to fit small screens (never grow past 1).
-local function FitScale()
-    local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
-    if not (sw and sh and sw > 0 and sh > 0) then return 1 end
-    local fit = math.min(1, (sw - 40) / WIN_W, (sh - 40) / WIN_H)
-    return fit > 0 and fit or 1
-end
-
--- The window is built for one pixel size: its scale is set first, so every border, inset and hairline is worked out
--- in whole pixels of that scale. S.OpenOptions builds it again if the scale or the pixel size changes.
-local function Build(scale)
-    O = CreateFrame("Frame", "ScrublineOptions", UIParent)
-    O:SetScale(scale)
-    px = T.Px(O)
-    O.builtPx = px
-    O:SetSize(WIN_W, WIN_H)
-    O:SetPoint("CENTER")
-    O:SetFrameStrata("DIALOG")
-    O:SetToplevel(true)
-    O:SetClampedToScreen(true)
-    O:EnableMouse(true)
-    O:SetMovable(true)
-    O:RegisterForDrag("LeftButton")
-    O:SetScript("OnDragStart", O.StartMoving)
-    O:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        T.SnapToPixels(self)
-    end)
-    local listed
-    for _, name in ipairs(UISpecialFrames) do listed = listed or name == "ScrublineOptions" end
-    if not listed then tinsert(UISpecialFrames, "ScrublineOptions") end
-    O.shadow = T.Shadow(O)
-    T.Box(O, 10, C.window, C.border)
-
-    -- Panes sit inside the window's one-pixel border: px in, not one UI unit.
-    -- Sidebar
-    local side = CreateFrame("Frame", nil, O)
-    side:SetPoint("TOPLEFT", px, -px)
-    side:SetPoint("BOTTOMLEFT", px, px)
-    side:SetWidth(SIDE_W)
-    T.Fill(side, C.sidebar)
-    T.Line(side, "RIGHT", C.line)
-    local brand = CreateFrame("Frame", nil, side)
-    brand:SetPoint("TOPLEFT")
-    brand:SetPoint("TOPRIGHT")
-    brand:SetHeight(HEAD_H)
-    brand:SetClipsChildren(true)
-    -- in brand's last pixel row; the header (same top, same HEAD_H) draws its rule in that same row
-    SideRule(brand, "BOTTOM")
-    W.Brand(brand, SIDE_W, HEAD_H, 26, 18, S.version and ("v" .. S.version) or nil)
-    local group = T.Text(side, "caps", 9.5, C.dim)
-    group:SetPoint("TOPLEFT", 24, -(HEAD_H + 22))
-    group:SetText("SCRUBLINE")
-    O.nav = {}
-    for i, pg in ipairs(PAGES) do
-        local b = CreateFrame("Button", nil, side)
-        b:SetSize(SIDE_W - 24, 34)
-        b:SetPoint("TOPLEFT", 12, -(HEAD_H + 40 + (i - 1) * 36))
-        b.bg = T.Round(b, 6, C.accentSoft)
-        b.hover = T.Round(b, 6, C.hover, "BACKGROUND", 2)
-        b.hover:SetShown(false)
-        b.icon = T.Icon(b, pg.icon, 16, C.dim)
-        b.icon:SetPoint("LEFT", 12, 0)
-        b.text = T.Text(b, "semibold", 13, C.quiet)
-        b.text:SetPoint("LEFT", b.icon, "RIGHT", 12, 0)
-        b.text:SetText(pg.name)
-        if pg.key == "filters" then
-            b.count = T.Text(b, "mono", 10.5, C.dim)
-            b.count:SetPoint("RIGHT", -12, 0)
-            b.count:SetJustifyH("RIGHT")
-        end
-        b.key = pg.key
-        b:SetScript("OnClick", function() O:Open(pg.key) end)
-        b:SetScript("OnEnter", function(self) if O.page ~= self.key then self.hover:SetShown(true) end end)
-        b:SetScript("OnLeave", function(self) self.hover:SetShown(false) end)
-        O.nav[i] = b
-    end
-    local sfoot = CreateFrame("Frame", nil, side)
-    sfoot:SetPoint("BOTTOMLEFT")
-    sfoot:SetPoint("BOTTOMRIGHT")
-    sfoot:SetHeight(FOOT_H)
-    SideRule(sfoot, "TOP")
-    local v = T.Text(sfoot, "mono", 11, C.dim)
-    v:SetPoint("LEFT", 18, 0)
-    v:SetText(S.version and ("v" .. S.version) or "")
-    local slash = T.Text(sfoot, "mono", 11, C.dim)
-    slash:SetPoint("RIGHT", -18, 0)
-    slash:SetText("/scrub")
-
-    -- Header: ruled paper with a double aqua margin
-    local head = CreateFrame("Frame", nil, O)
-    head:SetPoint("TOPLEFT", side, "TOPRIGHT", 0, 0)
-    head:SetPoint("TOPRIGHT", -px, -px)
-    head:SetHeight(HEAD_H)
-    head:SetClipsChildren(true)
-    T.Fill(head, C.header)
-    T.Line(head, "BOTTOM", C.line)
-    for _, x in ipairs({ 14, 16 }) do
-        local t = head:CreateTexture(nil, "BORDER")
-        t:SetColorTexture(T.RGBA(C.accent, 0.30))
-        T.Hairline(t, true)
-        t:SetPoint("TOPLEFT", x, 0)
-        t:SetPoint("BOTTOMLEFT", x, 0)
-    end
-    for _, y in ipairs({ 21, 43, 65, 87 }) do
-        local t = head:CreateTexture(nil, "BORDER")
-        t:SetColorTexture(1, 1, 1, 0.035)
-        T.Hairline(t)
-        t:SetPoint("TOPLEFT", 30, -y)
-        t:SetPoint("TOPRIGHT", 0, -y)
-    end
-    O.eyebrow = T.Text(head, "mono", 10.5, C.dim)
-    O.eyebrow:SetPoint("TOPLEFT", 34, -18)
-    O.title = T.Text(head, "heavy", 22, C.text)
-    O.title:SetPoint("TOPLEFT", O.eyebrow, "BOTTOMLEFT", 0, -6)
-    O.subtitle = T.Text(head, "medium", 12.5, C.quiet)
-    O.subtitle:SetPoint("TOPLEFT", O.title, "BOTTOMLEFT", 0, -5)
-    local close = CreateFrame("Button", nil, head)
-    close:SetSize(26, 26)
-    close:SetPoint("TOPRIGHT", -12, -10)
-    close.icon = T.Icon(close, "Close", 16, C.quiet)
-    close.icon:SetPoint("CENTER")
-    close:SetScript("OnClick", function() O:Hide() end)
-    close:SetScript("OnEnter", function(self) self.icon:SetVertexColor(T.RGBA(C.accent)) end)
-    close:SetScript("OnLeave", function(self) self.icon:SetVertexColor(T.RGBA(C.quiet)) end)
-
-    -- Footer
-    local foot = CreateFrame("Frame", nil, O)
-    foot:SetPoint("BOTTOMLEFT", side, "BOTTOMRIGHT", 0, 0)
-    foot:SetPoint("BOTTOMRIGHT", -px, px)
-    foot:SetHeight(FOOT_H)
-    T.Fill(foot, C.header)
-    T.Line(foot, "TOP", C.line)
-    O.hint = T.Text(foot, "medium", 12, C.dim)
-    O.hint:SetPoint("LEFT", 28, 0)
-    O.resetPage = W.Button(foot, "Reset page", { style = "ghost", height = 28,
-        tip = "Every filter back on, Honor back to Hide." })
-    O.resetPage:SetPoint("RIGHT", -28, 0)
-    Confirm(O.resetPage, "Reset page", "Sure? Reset", S.ResetSettings)
-
-    -- Pages
-    O.pages = {}
-    for _, pg in ipairs(PAGES) do
-        local f = CreateFrame("Frame", nil, O)
-        f:SetPoint("TOPLEFT", head, "BOTTOMLEFT")
-        f:SetPoint("BOTTOMRIGHT", foot, "TOPRIGHT")
-        f:SetClipsChildren(true)
-        f:Hide()
-        f:SetSize(WIN_W - SIDE_W - 2 * px, WIN_H - HEAD_H - FOOT_H - 2 * px)
-        BUILDERS[pg.key].Build(f)
-        O.pages[pg.key] = f
-    end
+local function Build(window, ctx)
+    O, px = window, ctx.px
+    W.Confirm(O.resetPage, "Reset page", "Sure? Reset", S.ResetSettings)
+    O.resetPage:HookScript("OnEnter", function(self) W.Tip(self, "Every filter back on, Honor back to Hide.") end)
+    for _, pg in ipairs(PAGES) do BUILDERS[pg.key].Build(O.pages[pg.key]) end
 
     function O:Rebuild()
         if not self:IsShown() then return end
         local key = self.page
-        local idx
-        for i, pg in ipairs(PAGES) do
-            local on = pg.key == key
-            if on then idx = i end
-            local b = self.nav[i]
-            b.bg:SetShown(on)
-            b.text:SetTextColor(T.RGBA(on and C.text or C.quiet))
-            b.icon:SetVertexColor(T.RGBA(on and C.accent or C.dim))
-            if b.count then b.count:SetText(("%d / %d"):format(Filters.Count())) end
-            self.pages[pg.key]:SetShown(on)
-        end
+        local idx = self:Paint(key)
+        self.nav[1].count:SetText(("%d / %d"):format(Filters.Count()))
         local h = HEADS[key]
         self.eyebrow:SetText(("%s%02d|r · Settings"):format(T.Code(C.accent), idx))
         self.title:SetText(h[1])
@@ -535,22 +352,19 @@ local function Build(scale)
         T.Repixel(self)
         self:Rebuild()
     end)
-    O:Hide()
     S.optionsWindow = O
 end
+
+local win = W.Window({
+    global = "ScrublineOptions", width = WIN_W, height = WIN_H, group = "SCRUBLINE", slash = "/scrub",
+    version = S.version, brandVersion = true, pages = PAGES, build = Build,
+    reopen = function(page) S.OpenOptions(page) end,
+})
 
 S.Listen("settings", function() if O and O:IsShown() then O:Rebuild() end end)
 
 function S.OpenOptions(page)
-    local scale = FitScale()
-    -- Built for another pixel size (UI scale or resolution changed since): throw it away and build it again.
-    if O and (math.abs(O:GetScale() - scale) > 1e-4 or math.abs(T.Px(O) - O.builtPx) > 1e-6) then
-        page = page or O.page
-        O:Hide()
-        T.Forget(O)
-        O = nil
-    end
-    if not O then Build(scale) end
+    win:Get()
     O.page = page and BUILDERS[page] and page or O.page or "filters"
     O:Show()
     O:Raise()
@@ -558,7 +372,4 @@ function S.OpenOptions(page)
     O:Rebuild()
 end
 
--- A new UI scale or resolution: an open window is rebuilt for it (a closed one is when it next opens).
-T.OnRescale(function()
-    if O and O:IsShown() then S.OpenOptions(O.page) end
-end)
+Xlibris.Register(ADDON, { open = function() S.OpenOptions() end })

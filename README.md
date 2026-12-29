@@ -28,8 +28,9 @@ Inspired by Chat Cleaner by Lars Norberg. Scrubline is an independent rewrite; d
 
 ## Install
 
-Copy the `Scrubline` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
+Needs **Xlibris** (the look and window it shares with its sibling addons). Copy the `Xlibris` and `Scrubline` folders into
+`World of Warcraft/_forever_/Interface/AddOns/`, then restart the game.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Bundled fonts keep their own licences, see [THIRD_PARTY.md](THIRD_PARTY.md).
+MIT, see [LICENSE](LICENSE).
